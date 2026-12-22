@@ -106,7 +106,7 @@ def main():
             anam.commit_outcome(b.qi_fiber, first_line)
 
             hdr = L("SECTION_HEADER", lang=anam.lang, ms=f"{b.elapsed_ms:.2f}", clusters=b.connectome_fiber["clusters"], llm=b.speech_fiber["used_llm"])
-            print(f"\n{hdr}")
+            print(f"\n{L('MODEL_PREFIX', lang=anam.lang)} {hdr}")
             print(b.speech_fiber["text"] + "\n")
     finally:
         eng.close()

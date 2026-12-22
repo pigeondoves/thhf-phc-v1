@@ -84,3 +84,4 @@
 "QI_SCEN_QUERY" = "severe gout with high BMI dampness";
 "HELP_CMD_LANG" = "  /lang <en|ru|zh>          — switch interface & clinical output language";
 "LANG_SWITCHED" = "Interface language switched to: {target}";
+"MODEL_PREFIX" = "Qi Bo (Celestial Teacher · 天师)";

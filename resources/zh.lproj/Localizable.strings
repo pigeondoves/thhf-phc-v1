@@ -84,3 +84,4 @@
 "QI_SCEN_QUERY" = "痛风伴痰湿体质";
 "HELP_CMD_LANG" = "  /lang <en|ru|zh>          — 切换界面与辨证输出语言";
 "LANG_SWITCHED" = "界面语言已切换为：{target}";
+"MODEL_PREFIX" = "岐伯（天师）";
