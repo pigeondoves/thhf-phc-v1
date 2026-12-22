@@ -1,0 +1,39 @@
+#!/usr/bin/env bash
+DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+cd "$DIR"
+
+if [[ "$1" == "-h" || "$1" == "--help" ]]; then
+    PYTHONPATH="$DIR/python_api" python3 -c "from i18n_bundle import L; print('THHF-PHC-v1: Proof-Carrying Non-Transformer AI (Lean 4 + Poincaré + Min-Plus)'); print(L('CLI_USAGE_HDR')); print(L('CLI_USAGE_REPL')); print(L('CLI_USAGE_ONE')); print(L('CLI_USAGE_TRAIN')); print(L('CLI_USAGE_VERIFY')); print(L('CLI_USAGE_MORE'))"
+    exit 0
+fi
+
+if [[ "$1" == "--train-mutants" ]]; then
+    PYTHONPATH="$DIR/python_api" python3 -c "from i18n_bundle import L; print(L('CLI_TRAIN_START'))"
+    PYTHONPATH="$DIR/python_api" python3 - << 'PY'
+import os, sys
+from qi_autocalibrate import VirtualPatientEngine
+vp = VirtualPatientEngine(ensure_container_ready(os.path.abspath("$DIR/weights")))
+vp.auto_calibrate(iters=60, ewc_lambda=0.45)
+PY
+    PYTHONPATH="$DIR/python_api" python3 "$DIR/python_api/model_to_lean.py"
+    exit 0
+fi
+
+if [ $# -gt 0 ]; then
+    PYTHONPATH="$DIR/python_api" python3 - "$*" << 'PY'
+import sys, os
+from pack_organism import ensure_container_ready
+from fibration_core import UnifiedFibrationEngine
+from i18n_bundle import L, _BUNDLE
+q = sys.argv[1]
+lg = _BUNDLE.detect_lang(q)
+eng = UnifiedFibrationEngine(ensure_container_ready(os.path.abspath("$DIR/weights")))
+b = eng.section(q)
+hdr = L("SECTION_HEADER", lang=lg, ms=f"{b.elapsed_ms:.1f}", clusters=b.connectome_fiber["clusters"], llm=b.speech_fiber["used_llm"])
+print(f"\n{hdr}")
+print(b.speech_fiber["text"])
+eng.close()
+PY
+else
+    PYTHONPATH="$DIR/python_api" python3 "$DIR/python_api/run_fibration.py"
+fi

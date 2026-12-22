@@ -1,0 +1,16 @@
+name: THHF-PHC Formal Verification & Build
+
+on: [push, pull_request]
+
+jobs:
+  build-and-prove:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: leanprover/lean-action@v1
+        with:
+          build: false
+      - name: Install Python deps
+        run: pip install numpy
+      - name: Build C Kernels, Verify All Lean Modules & Run Smoke Test
+        run: make all

@@ -1,0 +1,6 @@
+__pycache__/
+*.pyc
+cyr_dump.txt
+tree.txt
+anamnesis/*
+!anamnesis/.gitkeep
