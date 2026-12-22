@@ -4,3 +4,4 @@ cyr_dump.txt
 tree.txt
 anamnesis/*
 !anamnesis/.gitkeep
+weights/*.so
