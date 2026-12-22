@@ -1,5 +1,8 @@
 ---
 pipeline_tag: text-generation
+
+**English** | [简体中文](README.zh-CN.md)
+
 library_name: custom
 language:
 - ru
