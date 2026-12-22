@@ -25,4 +25,4 @@ license: mit
 ## Benchmark & Verification Highlights
 - **Inference Latency:** ~50–95 ms on CPU (0 GPU required, < 25 MB RAM footprint).
 - **Canonical Coverage (259 Clinical Cases):** **100.0%** (`48.3%` direct meridian match, `68.3%` *Biao-Li* exterior-interior match, `100.0%` full *Wu-Xing Sheng/Ke* & Extraordinary Vessels match).
-- **Formal Guarantees (`thhf_lean_lib/`):** Verified absence of 2-cycles on identical channels, unconditional distal port safety clamping (`SAT = 0`), and *Suwen Zhi-Hua* root preservation.
+- **Formal Guarantees (`lean_core/ + lean_medical/`):** Verified absence of 2-cycles on identical channels, unconditional distal port safety clamping (`SAT = 0`), and *Suwen Zhi-Hua* root preservation.
