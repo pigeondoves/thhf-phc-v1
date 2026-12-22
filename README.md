@@ -1,4 +1,6 @@
 ---
+pipeline_tag: text-generation
+library_name: custom
 language:
 - ru
 - zh
@@ -16,7 +18,7 @@ license: mit
 # THHF-PHC-v1: Tropical-Hamiltonian Hyperbolic Fibration (Proof-Carrying Non-Transformer AI)
 
 **THHF-PHC-v1** is a zero-transformer, proof-carrying neuro-symbolic architecture combining:
-1. **Poincaré Ball \(\mathbb{B}^{16}\) Hyperbolic Atlas (`.phb`):** 151,936 tokens & concepts aligned via Orthogonal Procrustes.
+1. **Poincaré Ball \(𝔹¹⁶\) Hyperbolic Atlas (`.phb`):** 151,936 tokens & concepts aligned via Orthogonal Procrustes.
 2. **Small-World Connectome (`.cnb`):** 32 cortical-like hyperbolic columns with bilateral cross-meridian routing (*Zuo Bing You Qu*).
 3. **Tropical Min-Plus Connectome (`.tcb`):** 618 polar state ports (`Bu+` / `Se-`) where toxic or non-viable paths are algebraically annihilated into `+∞`.
 4. **Port-Hamiltonian Meridian Dynamics (`libqi_sim.so`):** Continuous energy-conserving ODE solver calibrated with EWC protection and *Zi-Wu Liu-Zhu* circadian rhythms.
