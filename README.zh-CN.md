@@ -1,7 +1,7 @@
 [English](README.md) | [Русский](README.ru.md) | **简体中文**
 
-> **分支导航：** 您当前查看的是 **`feat/qibo-3d-ui`**（交互式三维针灸模拟器与三语 Web 界面）。  
-> 如需不含三维 Web 资源的无头命令行引擎、C 语言内核及 Lean 4 形式化证明，请切换至 **[`main` 分支](../../tree/main)**。
+> **分支导航：** 您当前查看的是 **`main`**（交互式三维针灸模拟器与三语 Web 界面）。  
+> 如需不含三维 Web 资源的轻量级无头命令行引擎、C 语言内核及 Lean 4 形式化证明，请切换至 **[`cli` 分支](../../tree/cli)**。
 
 # 岐伯 · THHF-PHC — 形式化中医推演引擎与交互式三维针灸模拟器
 
@@ -47,7 +47,7 @@
 
 ### 启动三维模拟器
 ```bash
-git clone -b feat/qibo-3d-ui https://github.com
+git clone https://github.com
 cd thhf-phc-v1
 python3 fusion_launcher.py
 ```

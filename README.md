@@ -16,8 +16,8 @@ tags:
 
 **English** | [Русский](README.ru.md) | [简体中文](README.zh-CN.md)
 
-> **Branch Navigation:** You are viewing **`feat/qibo-3d-ui`** (Interactive 3D Acupuncture Simulator & Trilingual Web UI).  
-> Looking for the headless CLI engine, C kernels, and Lean 4 formal proofs without 3D web assets? Switch to the **[`main` branch](../../tree/main)**.
+> **Branch Navigation:** You are viewing **`main`** (Interactive 3D Acupuncture Simulator & Trilingual Web UI).  
+> Looking for the lightweight headless CLI engine, C kernels, and Lean 4 formal proofs without 3D web assets? Switch to the **[`cli` branch](../../tree/cli)**.
 
 # 岐伯 · THHF-PHC — Formal TCM Engine & Interactive 3D Acupuncture Simulator
 
@@ -63,7 +63,7 @@ Standard medical LLMs suffer from three structural flaws:
 
 ### Launch the 3D Simulator
 ```bash
-git clone -b feat/qibo-3d-ui https://github.com
+git clone https://github.com
 cd thhf-phc-v1
 python3 fusion_launcher.py
 ```
