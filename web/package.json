@@ -1,0 +1,9 @@
+{
+  "name": "qibo-apprentice-3d",
+  "private": true,
+  "scripts": {
+    "dev": "bash -c \"trap 'kill 0' EXIT; (cd $HOME/Projects/thhf-phc-v1 && PYTHONPATH=$HOME/Projects/thhf-phc-v1/python_api python3 /root/Projects/qibo-apprentice-3d/scripts/qibo_bridge.py) & npm --prefix site run dev -- --host 127.0.0.1\"",
+    "build": "npm --prefix site run build",
+    "probe": "python3 site/scripts/web_probe.py"
+  }
+}

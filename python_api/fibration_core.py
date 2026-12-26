@@ -90,8 +90,9 @@ class UnifiedFibrationEngine:
         self.phb_decode_fn = _PHB_LIB.phb_decode_nearest
         self.tok_to_id = {}
         for idx, t in enumerate(vocab):
-            tl = t.lower().strip()
-            if len(tl) >= 3 and tl not in self.tok_to_id:
+            tl = t.lstrip("Ġ ").lower().strip()
+            is_cjk = bool(re.search(r"[\u4e00-\u9fff]", tl))
+            if ((is_cjk and len(tl) >= 1) or (not is_cjk and len(tl) >= 3)) and tl not in self.tok_to_id:
                 self.tok_to_id[tl] = idx
 
         self.ball = PoincareBallMemory(dim=16, swarm_dir=swarm_dir)
@@ -119,7 +120,7 @@ class UnifiedFibrationEngine:
             _PHB_LIB.phb_close(self.phb_ctx)
 
     def _project_query_tokens_to_ball(self, text: str) -> np.ndarray:
-        words = [w.lower() for w in re.findall(r"[\u0400-\u04FFA-Za-z\u4e00-\u9fff]{3,}", text) if w.lower() not in STOP_RU]
+        words = re.findall(r"[\u4e00-\u9fff]{1,2}", text) + [w.lower() for w in re.findall(r"[\u0400-\u04FFA-Za-z]{3,}", text) if w.lower() not in STOP_RU]
         vecs = []
         for w in words:
             if w in self.tok_to_id:

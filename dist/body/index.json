@@ -1,0 +1,83 @@
+{
+ "gltfpack": "1.3",
+ "flags": "-cc -ce ext -vp 16 -kn -ke",
+ "layers": {
+  "skin": {
+   "file": "body/skin.glb",
+   "bytes": 225616,
+   "source_bytes": 1290124,
+   "nodes": 1,
+   "vertices": 28271,
+   "triangles": 50876,
+   "max_vertex_error_mm": 0.0219
+  },
+  "muscle": {
+   "file": "body/muscle.glb",
+   "bytes": 3593484,
+   "source_bytes": 18876048,
+   "nodes": 675,
+   "vertices": 384877,
+   "triangles": 759653,
+   "max_vertex_error_mm": 0.0223
+  },
+  "bone": {
+   "file": "body/bone.glb",
+   "bytes": 2445740,
+   "source_bytes": 14184180,
+   "nodes": 246,
+   "vertices": 291940,
+   "triangles": 582676,
+   "max_vertex_error_mm": 0.0223
+  },
+  "ligament": {
+   "file": "body/ligament.glb",
+   "bytes": 781120,
+   "source_bytes": 3459876,
+   "nodes": 380,
+   "vertices": 70317,
+   "triangles": 123334,
+   "max_vertex_error_mm": 0.0207
+  },
+  "organ": {
+   "file": "body/organ.glb",
+   "bytes": 1307724,
+   "source_bytes": 6978352,
+   "nodes": 277,
+   "vertices": 143956,
+   "triangles": 276206,
+   "max_vertex_error_mm": 0.0147
+  },
+  "vessel": {
+   "file": "body/vessel.glb",
+   "bytes": 1279668,
+   "source_bytes": 5654488,
+   "nodes": 653,
+   "vertices": 111771,
+   "triangles": 206006,
+   "max_vertex_error_mm": 0.0221
+  },
+  "nerve": {
+   "file": "body/nerve.glb",
+   "bytes": 2206456,
+   "source_bytes": 11557268,
+   "nodes": 580,
+   "vertices": 237152,
+   "triangles": 451795,
+   "max_vertex_error_mm": 0.0222
+  },
+  "garment": {
+   "file": "body/garment.glb",
+   "bytes": 242544,
+   "source_bytes": 1542196,
+   "nodes": 1,
+   "vertices": 33508,
+   "triangles": 61396,
+   "max_vertex_error_mm": 0.0048
+  }
+ },
+ "check": {
+  "points": 670,
+  "point_to_skin_max_mm": 0.0073,
+  "point_to_skin_mean_mm": 0.0024
+ }
+}

@@ -1,0 +1,520 @@
+#!/usr/bin/env python3
+"""Единый пусковик THHF-PHC + 3D Telemetry (без npm, без дублирования логики)."""
+import copy
+import json
+import os
+import random
+import re
+import sqlite3
+import sys
+from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
+from urllib.parse import parse_qs, urlparse
+
+import numpy as np
+
+ROOT = Path(__file__).resolve().parent
+CORE_DIR = (ROOT / "core") if (ROOT / "core").exists() else ROOT
+DIST_DIR = ROOT / "dist"
+WEIGHTS_DIR = CORE_DIR / "weights"
+LOG_FILE = ROOT / "session_history.log"
+PORT = 5174
+
+os.chdir(str(CORE_DIR))
+sys.path.insert(0, str(CORE_DIR / "python_api"))
+from pack_organism import ensure_container_ready
+from fibration_core import QueryBase, UnifiedFibrationEngine
+from anamnesis_manager import AnamnesisManager
+from i18n_bundle import L
+
+ENG = UnifiedFibrationEngine(ensure_container_ready(str(WEIGHTS_DIR)))
+ENG.kb.conn.close()
+ENG.kb.conn = sqlite3.connect(ENG.kb.db_path, check_same_thread=False)
+ANAM = AnamnesisManager(str(CORE_DIR))
+
+_cfg = {**(getattr(ENG, "thhf_cfg", None) or {}), **(getattr(ENG, "zma_phys", None) or {})}
+THRESH = {
+    "syndrome": float(_cfg.get("syndrome_thresh") or _cfg.get("path_thresh") or _cfg.get("s0_thresh") or 0.35),
+    "cascade": float(_cfg.get("cascade_thresh") or _cfg.get("shift_thresh") or 0.14),
+    "deficiency": float(_cfg.get("def_thresh") or -0.22),
+}
+MERS = ["LU", "LI", "ST", "SP", "HT", "SI", "BL", "KI", "PC", "TE", "GB", "LR"]
+BIAOLI = {"LU": "LI", "LI": "LU", "ST": "SP", "SP": "ST", "HT": "SI", "SI": "HT", "BL": "KI", "KI": "BL", "PC": "TE", "TE": "PC", "GB": "LR", "LR": "GB"}
+PROMPTS = {"ru": "любой случай пациента", "en": "any patient case", "zh": "任意患者医案"}
+CLINICAL_SEEDS = {
+    "ru": [
+        "распирание и боль в подреберьях, горечь во рту, вспыльчивость, красный язык с жёлтым налётом",
+        "тяжесть в теле и ногах, отёчность стоп, вздутие живота после еды, жидкий стул, вялость",
+        "ломота и слабость в пояснице и коленях, шум в ушах, ночная потливость, сухость в горле",
+        "сухой кашель со скудной вязкой мокротой, одышка при ходьбе, тихий голос, зябкость",
+        "сердцебиение, бессонница с обилием сновидений, язвочки на языке, чувство жара в груди",
+        "острая распирающая боль и отёк сустава большого пальца стопы слева, горячая кожа, тяжёлый пульс",
+        "тянущая боль в шее и затылке после сквозняка, ломота в плече, скованность спины",
+        "тошнота, изжога, жжение в эпигастрии, неприятный запах изо рта, жажда холодного питья",
+    ],
+    "en": [
+        "hypochondriac distension, bitter taste in mouth, irritability, red tongue with yellow coating",
+        "heaviness in limbs, ankle edema, postprandial bloating, loose stools, fatigue",
+        "lower back and knee soreness, tinnitus, night sweats, dry throat",
+        "dry cough with scanty sticky phlegm, shortness of breath on exertion, weak voice",
+    ],
+    "zh": [
+        "胁肋胀痛，口苦咽干，急躁易怒，舌红苔黄",
+        "肢体困重，下肢浮肿，食后腹胀，便溏乏力",
+        "腰膝酸软，耳鸣盗汗，五心烦热，舌红少苔",
+        "干咳少痰，动则气喘，语声低微，畏风自汗",
+    ],
+}
+ORG_NAMES = {
+    "ru": {"LU": "Лёгкие", "LI": "Толстый кишечник", "ST": "Желудок", "SP": "Селезёнка", "HT": "Сердце", "SI": "Тонкий кишечник", "BL": "Мочевой пузырь", "KI": "Почки", "PC": "Перикард", "TE": "Сан-Цзяо", "GB": "Желчный пузырь", "LR": "Печень"},
+    "en": {"LU": "Lung", "LI": "Large Intestine", "ST": "Stomach", "SP": "Spleen", "HT": "Heart", "SI": "Small Intestine", "BL": "Bladder", "KI": "Kidney", "PC": "Pericardium", "TE": "Triple Energizer", "GB": "Gallbladder", "LR": "Liver"},
+    "zh": {"LU": "肺", "LI": "大肠", "ST": "胃", "SP": "脾", "HT": "心", "SI": "小肠", "BL": "膀胱", "KI": "肾", "PC": "心包", "TE": "三焦", "GB": "胆", "LR": "肝"},
+}
+
+ST = {
+    "idx": 0, "q": "", "vital": 480, "guofied": False, "phase": "probe",
+    "needles": [], "needles_log": [], "history_blocks": [],
+    "state": {m: [0.0, 0.0, 0.0, 0.0] for m in MERS},
+    "suspect_state": {m: [0.0, 0.0, 0.0, 0.0] for m in MERS},
+    "initial_sick": set(), "healed": set(), "fibers": None,
+}
+
+def jlog(text: str):
+    LOG_FILE.write_text(text.rstrip() + "\n", encoding="utf-8")
+
+def fetch_diag_canon(channels: list[str], q_text: str = "", lang: str = "ru") -> str:
+    """Геометрический подбор канонической книги по диагностике поражённого меридиана (Линшу Цзинмай / Нэйцзин / Чжэньцзю Дачэн) в B^16."""
+    db_p = WEIGHTS_DIR / "tcm_graph.db"
+    if not db_p.exists():
+        return ""
+    ch_zh = {
+        "LU": "手太阴", "LI": "手阳明", "ST": "足阳明", "SP": "足太阴",
+        "HT": "手少阴", "SI": "手太阳", "BL": "足太阳", "KI": "足少阴",
+        "PC": "手厥阴", "TE": "手少阳", "GB": "足少阳", "LR": "足厥阴",
+    }
+    book_titles = {
+        "ru": {
+            "00_meridian": "Хуанди Нэйцзин · Линшу (гл. 10 Цзинмай — Канон меридианов)",
+            "05_huangdi": "Хуанди Нэйцзин (Трактат Жёлтого Императора о внутреннем)",
+            "08_huangdi": "Хуанди Нэйцзин · Сувэнь (Вопросы о простейшем)",
+            "09_zhenjiu": "Чжэньцзю Дачэн (Великие достижения иглоукалывания и прижигания)",
+            "04-acupuncture": "Чжэньцзю Синьфа (Канонические наставления по диагностике иглой)",
+            "01_shanghan": "Шанхань Лунь (Трактат о лихорадочных поражениях холодом)",
+            "04_jinkui": "Цзиньгуй Яолюэ (Краткие сведения из золотого ларца)",
+            "yian": "Иань (Классические клинические разборы и диагностика ТКМ)",
+            "03_yian": "Иань (Классические клинические разборы и диагностика ТКМ)",
+            "07_bim": "Бимэнь Чжэньцзю (Тайные врата иглоукалывания)",
+            "06_lia": "Чжэньцзю Ляофа (Канонические методы акупунктуры)",
+            "13_sha": "Шанхань Лунь Чжу (Комментарии к трактату о холоде)",
+        },
+        "en": {
+            "00_meridian": "Huangdi Neijing · Lingshu (Ch. 10 Jingmai — Meridian Canon)",
+            "05_huangdi": "Huangdi Neijing (Yellow Emperor's Inner Canon)",
+            "08_huangdi": "Huangdi Neijing · Suwen (Basic Questions)",
+            "09_zhenjiu": "Zhenjiu Dacheng (Great Compendium of Acupuncture & Moxibustion)",
+            "04-acupuncture": "Zhenjiu Xinfa (Classical Needling & Diagnosis Lectures)",
+            "yian": "Yi'an (Classical TCM Clinical Case Records & Diagnosis)",
+            "03_yian": "Yi'an (Classical TCM Clinical Case Records & Diagnosis)",
+        },
+        "zh": {
+            "00_meridian": "《黄帝内经·灵枢·经脉第十》",
+            "05_huangdi": "《黄帝内经》",
+            "08_huangdi": "《黄帝内经·素问》",
+            "09_zhenjiu": "《针灸大成》",
+            "04-acupuncture": "《针灸心法要诀》",
+            "yian": "《名医类案·医案辨证》",
+            "03_yian": "《名医类案·医案辨证》",
+        },
+    }
+    ch_terms = [ch_zh[c] for c in channels if c in ch_zh]
+    pole_q = "是动则病 所生病 脉诊 切诊 候气 得气 " + " ".join(ch_terms) + " " + q_text
+    z_pole = ENG._project_query_tokens_to_ball(pole_q)
+
+    conn = sqlite3.connect(str(db_p))
+    cur = conn.cursor()
+    rows = []
+    if ch_terms:
+        like_clauses = " OR ".join(["snippet LIKE ?" for _ in ch_terms])
+        params = [f"%{t}%" for t in ch_terms]
+        rows = cur.execute(f"""
+            SELECT id, source, snippet FROM evidence
+            WHERE (id LIKE 'ev:full:%' OR id LIKE 'ev:lec:%')
+              AND snippet NOT LIKE 'Код:%'
+              AND length(snippet) BETWEEN 50 AND 900
+              AND ({like_clauses})
+              AND (snippet LIKE '%是动%' OR snippet LIKE '%所生%' OR snippet LIKE '%诊%' OR snippet LIKE '%脉%' OR snippet LIKE '%候气%' OR snippet LIKE '%得气%' OR snippet LIKE '%虚%' OR snippet LIKE '%实%')
+            LIMIT 250
+        """, params).fetchall()
+    if not rows:
+        rows = cur.execute("""
+            SELECT id, source, snippet FROM evidence
+            WHERE (id LIKE 'ev:full:00_mer%' OR id LIKE 'ev:full:05_hua%' OR id LIKE 'ev:full:09_zhe%')
+              AND snippet NOT LIKE 'Код:%'
+              AND length(snippet) BETWEEN 50 AND 900
+            LIMIT 250
+        """).fetchall()
+    conn.close()
+    if not rows:
+        return ""
+
+    best_score = -1e9
+    best_item = None
+    z2 = min(0.99, float(sum(float(x) * float(x) for x in z_pole)))
+    for eid, src_name, snip in rows:
+        z_s = ENG._project_query_tokens_to_ball(snip[:260])
+        s2 = min(0.99, float(sum(float(x) * float(x) for x in z_s)))
+        diff2 = float(sum((float(a) - float(b)) ** 2 for a, b in zip(z_pole, z_s)))
+        arg = max(1.0, 1.0 + 2.0 * diff2 / max(1e-6, (1.0 - z2) * (1.0 - s2)))
+        dist = float(__import__("math").acosh(arg))
+        aff = 1.0 / (0.15 + dist)
+        ch_bonus = 2.0 if (ch_terms and ch_terms[0] in snip) else (1.2 if any(t in snip for t in ch_terms) else 0.0)
+        diag_bonus = 1.5 if any(k in snip for k in ("是动", "所生", "候气", "得气", "脉", "诊")) else 0.0
+        score = aff + ch_bonus + diag_bonus
+        if score > best_score:
+            best_score = score
+            best_item = (eid, src_name, snip.strip())
+
+    if not best_item:
+        return ""
+    eid, src_name, quote = best_item
+    tmap = book_titles.get(lang, book_titles["ru"])
+    book_human = next((v for k, v in tmap.items() if k in str(eid) or k in str(src_name)), re.sub(r"^\d+_|\.md$|\.txt$", "", str(src_name)))
+    quote_short = quote[:360].rstrip() + ("..." if len(quote) > 360 else "")
+    lbl_src = {"ru": "Источник", "en": "Source", "zh": "典籍"}[lang]
+    return f"{lbl_src}: {book_human} · «{quote_short}»"
+
+def strip_spoilers(exp: str) -> str:
+    """До укола убирает пошаговую рецептуру точек, но сохраняет картину дисбаланса и Каноническую опору лечения."""
+    head = re.split(r"(?:На 1-м шаге|At step 1|第1步)", exp)[0].strip()
+    m_canon = re.search(r"(?:Каноническ(?:ая опора|ое обоснование)|Canonical (?:support|justification)|经典(?:依据|理论依据))([^:：\n]*[:：].*)$", exp, flags=re.S)
+    if m_canon:
+        treat_txt = f"[CANON_TREAT]{m_canon.group(1).strip()}"
+        if treat_txt not in head:
+            head = f"{head}\n{treat_txt}"
+    return head
+
+def make_case(lang="ru", custom_q="", patient=""):
+    lang = lang if lang in PROMPTS else "ru"
+    if patient:
+        ANAM.open_patient(patient)
+    is_auto = not (custom_q or "").strip()
+    q = (custom_q or "").strip() or random.choice(CLINICAL_SEEDS[lang])
+    ANAM.update_from_query(q)
+    ctx_q = ANAM.build_contextual_query(q) if not is_auto else q
+
+    ENG.forced_lang = lang.upper()
+    b = QueryBase(ST["idx"] + 1, ctx_q, True)
+    f0 = ENG.phi0_db(b)
+    f1 = ENG.phi1_ball(b, f0)
+    f2 = ENG.phi2_connectome(b, f0, f1)
+    f3 = ENG.phi3_qi(b, f0, f2)
+    f4 = ENG.phi4_speech(b, f0, f1, f2, f3)
+
+    s0 = f3.get("s0_mat") if f3.get("s0_mat") is not None else ENG.vp.encode_complaints(ctx_q)
+    v0 = int(f3.get("vital_before") or 480)
+    st_map = {m: [float(round(x, 3)) for x in s0[i].tolist()] for i, m in enumerate(MERS)}
+    exp = (f4 or {}).get("text", "")
+    mentioned = set(re.findall(r"\(([A-Z]{2})\)", exp.split(".")[0]))
+    init_sick = mentioned or {m for m, v in st_map.items() if max(abs(x) for x in v) >= THRESH["syndrome"]}
+
+    phase = "treat" if (v0 <= 250 or int(f3.get("path_before") or 0) >= 920) else "probe"
+    diag_quote = fetch_diag_canon(list(init_sick), q, lang)
+    q_label = {"ru": "Жалоба", "en": "Complaint", "zh": "主诉"}[lang]
+    brief = f"{q_label}: {q}\n" + strip_spoilers(exp)
+    if diag_quote:
+        brief += f"\n\n[CANON_DIAG]: {diag_quote}"
+
+    ST.update({
+        "idx": ST["idx"] + 1, "q": q, "vital": v0, "guofied": False, "phase": phase,
+        "needles": [], "needles_log": [], "state": st_map, "suspect_state": copy.deepcopy(st_map),
+        "initial_sick": init_sick, "healed": set(), "fibers": (b, f0, f1, f2, f3),
+    })
+    hdr_lbl = {"ru": ("КЕЙС", "Пациент", "Режим"), "en": ("CASE", "Patient", "Mode"), "zh": ("病例", "患者", "模式")}[lang]
+    init_blk = f"=== [{hdr_lbl[0]} #{ST['idx']} ({lang.upper()}) | {hdr_lbl[1]}: {ANAM.patient_id} | {hdr_lbl[2]}: {phase.upper()} | Vital={v0}] ===\n{brief}"
+    ST["history_blocks"] = [init_blk]
+    jlog(init_blk)
+
+    return {
+        "id": ST["idx"], "patient": ANAM.patient_id, "phase": phase,
+        "summary": f"[{lang.upper()} #{ST['idx']} · {phase.upper()}] {brief}",
+        "full": exp, "report": init_blk, "target": st_map,
+        "vital": v0, "thresholds": THRESH,
+    }
+
+def preview_needle(code: str, pol: str, dep: float, lim: float, bone: str, lang: str = "ru") -> dict:
+    """Контрфактический прогноз выбранной пользователем точки до укола (dry-run без записи в Anamnesis)."""
+    code = code.upper()
+    ch = re.sub(r"[^A-Z]", "", code)[:2]
+    if dep > lim:
+        return {"ok": False, "warn": True, "preview": f"⚠️ Опасность перфорации: {dep:.1f} мм > предел {lim:.1f} мм ({bone})."}
+    sim = ENG.vp.simulate_patient(ST["q"] or PROMPTS.get(lang, PROMPTS["ru"]), [code])
+    m_drop = re.search(r"drop\s+([+-]?\d+(?:\.\d+)?)%", sim)
+    drop_pct = float(m_drop.group(1)) if m_drop else 0.0
+    rel = BIAOLI.get(ch, "")
+    v_ch = ST["state"].get(ch, [0.0, 0.0, 0.0, 0.0])
+    deqi_hint = "ожидается тугое сопротивление Ши (Избыток) — показан дренаж Се-" if (v_ch[2] > 0.25 or v_ch[3] > 0.25) else "ожидается провал/поглощение Сюй (Дефицит) — показана тонизация Бу+"
+    return {
+        "ok": True,
+        "preview": f"Гипотеза пробы {code} ({ch} ↔ {rel}, {dep:.1f}/{lim:.1f} мм): {deqi_hint}. Прогноз сброса патологии: ~{drop_pct:.1f}%.",
+    }
+
+def apply_needle(req: dict) -> dict:
+    lang = req.get("lang", "ru")
+    code = str(req.get("code", "LU1")).upper()
+    pol = str(req.get("polarity", "SE")).upper()
+    mode = str(req.get("mode", "treat")).lower()
+    dep = float(req.get("depth_mm", 6))
+    lim = float(req.get("bone_dist_mm", 12))
+    bone = str(req.get("bone", "bone"))
+    if req.get("patient"):
+        ANAM.open_patient(str(req["patient"]))
+    ENG.forced_lang = lang.upper()
+
+    if ST["fibers"] is None:
+        make_case(lang)
+
+    if dep > lim:
+        ST["vital"] = max(0, ST["vital"] - 25)
+        msg = f"[SafeDepthClamping] {dep:.1f} мм > {lim:.1f} мм ({code}, {bone})! -25 Vital"
+        return {"ok": False, "warn": True, "vital": ST["vital"], "verdict": msg, "state": ST["state"], "thresholds": THRESH}
+
+    is_probe = (mode == "probe")
+    gain = 0.28 if is_probe else 1.0
+    pol_short = ("Проба " if is_probe else "") + ("Се-" if (lang == "ru" and pol == "SE") else ("Бу+" if lang == "ru" else pol))
+    step_tag = f"{code} [{pol_short}]"
+    if code not in ST["needles"]:
+        ST["needles"].append(code)
+    ST["needles_log"].append(step_tag)
+
+    sim = ENG.vp.simulate_patient(ST["q"] or PROMPTS.get(lang, PROMPTS["ru"]), [code])
+    ch_hit = re.sub(r"[^A-Z]", "", code)[:2]
+
+    if ch_hit in ST["state"] and not ST["guofied"]:
+        for c_target, w_eff in ((ch_hit, 1.0 * gain), (BIAOLI.get(ch_hit), 0.55 * gain)):
+            if not c_target or c_target not in ST["state"]:
+                continue
+            v = ST["state"][c_target]
+            if pol == "SE":
+                v[2] = round(max(0.0, v[2] - 0.46 * w_eff), 3)
+                v[3] = round(max(0.0, v[3] - 0.44 * w_eff), 3)
+                if v[1] > 0:
+                    v[1] = round(max(0.0, v[1] - 0.40 * w_eff), 3)
+            else:
+                v[0] = round(min(0.25, v[0] + 0.44 * w_eff), 3)
+                if v[1] < 0:
+                    v[1] = round(min(0.15, v[1] + 0.38 * w_eff), 3)
+                v[2] = round(max(0.0, v[2] - 0.16 * w_eff), 3)
+                v[3] = round(max(0.0, v[3] - 0.16 * w_eff), 3)
+
+    m_drop = re.search(r"drop\s+([+-]?\d+(?:\.\d+)?)%", sim)
+    drop_pct = float(m_drop.group(1)) if m_drop else 2.7
+    qi_before = ST["state"].get(ch_hit, [0.0])[0] if ch_hit in ST["state"] else 0.0
+
+    if is_probe:
+        delta_v = 5 if (ch_hit in ST["initial_sick"] or BIAOLI.get(ch_hit) in ST["initial_sick"]) else -5
+        ST["phase"] = "treat"
+    elif pol == "SE" and qi_before < -0.22:
+        delta_v = -55
+    elif pol == "SE":
+        delta_v = int(round(12 + drop_pct * 8)) if ST["vital"] < 550 else -10
+    else:
+        delta_v = max(20, int(round(32 + drop_pct * 10)))
+
+    qb, f0, f1, f2, f3_orig = ST["fibers"]
+    qb_step = copy.deepcopy(qb)
+    qb_step.query = f"{ST['q']} | {step_tag}"
+    f3_cur = copy.deepcopy(f3_orig)
+    f3_cur["s0_mat"] = np.array([ST["state"][m] for m in MERS], dtype=np.float32)
+    f3_cur["vital_before"] = ST["vital"]
+    f4_cur = ENG.phi4_speech(qb_step, f0, f1, f2, f3_cur)
+    new_speech = (f4_cur or {}).get("text", "")
+
+    th_syn = THRESH["syndrome"]
+    newly_healed = []
+    onames = ORG_NAMES.get(lang, {})
+    if not is_probe:
+        for m in list(ST["initial_sick"]):
+            if m not in ST["healed"] and max(abs(x) for x in ST["state"][m]) < th_syn:
+                ST["healed"].add(m)
+                ST["state"][m] = [0.0, 0.0, 0.0, 0.0]
+                newly_healed.append(f"{onames.get(m, m)} ({m})")
+
+    all_cured = (not is_probe) and len(ST["initial_sick"]) > 0 and ST["initial_sick"].issubset(ST["healed"]) and all(max(abs(x) for x in v) < th_syn for v in ST["state"].values())
+    if all_cured:
+        for m in MERS:
+            ST["state"][m] = [0.0, 0.0, 0.0, 0.0]
+
+    bonus_v = 120 if all_cured else 40 * len(newly_healed)
+    delta_v += bonus_v
+    ST["vital"] = max(0, min(1000, ST["vital"] + delta_v))
+
+    if ST["vital"] == 0:
+        ST["guofied"] = True
+        ANAM.state["vital_qi"] = 0
+        ANAM.state["is_guofied"] = True
+        ANAM.save_card()
+        msg = f"[{L('STATUS_GUOFIED', lang=lang)}] VitalQi -> 0 ({step_tag}): истощение ресурса! {L('BLOCK_EXISTING', lang=lang)}"
+        return {"ok": False, "critical": True, "vital": 0, "verdict": msg, "state": ST["state"], "full": f"{msg}\n\n{new_speech}"}
+
+    praise = ""
+    if is_probe:
+        hit_root = ch_hit in ST["initial_sick"] or BIAOLI.get(ch_hit) in ST["initial_sick"]
+        praise = f"🔍 ПРОБА ДЭ-ЦИ ({code}): {'Корень подтверждён — туман войны снят с ложных органов!' if hit_root else 'Слабый отклик — корень в другом канале.'}"
+    elif all_cured:
+        praise = f"🏆 ПАЦИЕНТ ИСЦЕЛЁН! Баланс Ци и Крови восстановлен (+{bonus_v} Vital)"
+    elif newly_healed:
+        praise = f"🎉 ОРГАН ИСЦЕЛЁН: {', '.join(newly_healed)} (+{bonus_v} Vital)"
+
+    step_n = len(ST["needles_log"])
+    step_block = f"{praise + chr(10) if praise else ''}=== [ШАГ #{step_n} · {step_tag} | {dep:.1f} мм | Vital={ST['vital']} ({delta_v:+d})] ===\n{new_speech.strip()}"
+    ST["history_blocks"].insert(0, step_block)
+    full_rep = f"=== [ПРОТОКОЛ #{ST['idx']} | Пациент: {ANAM.patient_id} | Vital={ST['vital']}] ===\n" + "\n────────────────────────\n".join(ST["history_blocks"])
+    jlog(full_rep)
+    ANAM.commit_outcome({"vital_after": ST["vital"], "path_after": int(sum(abs(x) for v in ST["state"].values() for x in v) * 150)}, f"{step_tag} -> Vital={ST['vital']}")
+
+    return {
+        "ok": True, "praise": bool(praise), "phase": ST["phase"], "vital": ST["vital"],
+        "verdict": f"{praise} ({delta_v:+d} Vital)" if praise else f"OK Шаг #{step_n}: {step_tag} ({delta_v:+d} Vital)",
+        "state": ST["state"], "thresholds": THRESH,
+        "full": "\n\n────────────────────────\n\n".join(ST["history_blocks"]),
+        "report": full_rep,
+    }
+
+def list_patient_cards() -> dict:
+    cards = []
+    adir = Path(ANAM.anamnesis_dir)
+    for f in sorted(adir.glob("*.md"), key=lambda x: x.stat().st_mtime, reverse=True):
+        raw = f.read_text(encoding="utf-8", errors="ignore")
+        m = re.search(r"```json\n(.*?)\n```", raw, flags=re.S)
+        st = json.loads(m.group(1)) if m else {}
+        exam = st.get("tcm_exam") or {}
+        cards.append({
+            "file": f.stem,
+            "patient_id": st.get("patient_id") or f.stem,
+            "vital_qi": st.get("vital_qi", 650),
+            "is_guofied": bool(st.get("is_guofied")),
+            "symptoms": st.get("active_symptoms") or [],
+            "complaint": exam.get("complaint") or (", ".join(x if isinstance(x, str) else str(x.get("text") or x.get("symptom") or x.get("q") or x) for x in (st.get("active_symptoms") or []))),
+            "tongue": exam.get("tongue", ""),
+            "pulse": exam.get("pulse", ""),
+            "thermo": exam.get("thermo", ""),
+            "sleep_diet": exam.get("sleep_diet", ""),
+            "side": st.get("side", "neutral"),
+            "high_bmi": bool(st.get("high_bmi", False)),
+        })
+    return {"ok": True, "active": ANAM.patient_id, "patients": cards}
+
+def save_patient_card(req: dict) -> dict:
+    lang = req.get("lang") if req.get("lang") in PROMPTS else "ru"
+    name = (req.get("name") or "").strip()
+    complaint = (req.get("complaint") or "").strip()
+    tongue = (req.get("tongue") or "").strip()
+    pulse = (req.get("pulse") or "").strip()
+    thermo = (req.get("thermo") or "").strip()
+    sleep_diet = (req.get("sleep_diet") or "").strip()
+    side = req.get("side") if req.get("side") in ("left", "right", "neutral") else "neutral"
+    high_bmi = bool(req.get("high_bmi", False))
+
+    if name:
+        ANAM.open_patient(name)
+    ANAM.state["side"] = side
+    ANAM.state["high_bmi"] = high_bmi
+    ANAM.state["tcm_exam"] = {
+        "complaint": complaint, "tongue": tongue, "pulse": pulse,
+        "thermo": thermo, "sleep_diet": sleep_diet,
+    }
+    if complaint:
+        ANAM.state["active_symptoms"] = [x.strip() for x in re.split(r"[,;]", complaint) if x.strip()][:12]
+    ANAM.save_card()
+
+    parts = [p for p in (
+        complaint,
+        f"язык: {tongue}" if tongue else "",
+        f"пульс: {pulse}" if pulse else "",
+        f"терморегуляция/пот: {thermo}" if thermo else "",
+        f"сон/стул/аппетит: {sleep_diet}" if sleep_diet else "",
+    ) if p]
+    full_q = "; ".join(parts)
+    case_res = make_case(lang=lang, custom_q=full_q, patient=name)
+    return {"ok": True, "case": case_res, "patients": list_patient_cards()["patients"]}
+
+def delete_patient_card(req: dict) -> dict:
+    pid = (req.get("patient_id") or req.get("file") or "").strip()
+    if pid:
+        p1 = Path(ANAM._card_path(pid))
+        p2 = Path(ANAM.anamnesis_dir) / f"{pid}.md"
+        for p in (p1, p2):
+            if p.exists():
+                p.unlink()
+    return list_patient_cards()
+
+class FusionHandler(SimpleHTTPRequestHandler):
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, directory=str(DIST_DIR), **kwargs)
+
+    def _json(self, data: dict, code: int = 200):
+        raw = json.dumps(data, ensure_ascii=False).encode("utf-8")
+        self.send_response(code)
+        self.send_header("Content-Type", "application/json; charset=utf-8")
+        self.send_header("Access-Control-Allow-Origin", "*")
+        self.send_header("Access-Control-Allow-Headers", "Content-Type")
+        self.send_header("Content-Length", str(len(raw)))
+        self.end_headers()
+        self.wfile.write(raw)
+
+    def do_OPTIONS(self):
+        self._json({"ok": 1})
+
+    def translate_path(self, path):
+        clean = urlparse(path).path
+        p_dist = Path(super().translate_path(path))
+        if p_dist.exists():
+            return str(p_dist)
+        for base in (ROOT / "web", ROOT / "web" / "data", ROOT / "web" / "site" / "public"):
+            cand = base / clean.lstrip("/")
+            if cand.exists():
+                return str(cand)
+        return str(p_dist)
+
+    def do_GET(self):
+        u = urlparse(self.path)
+        qs = parse_qs(u.query)
+        if u.path == "/api/case":
+            self._json(make_case((qs.get("lang") or ["ru"])[0], (qs.get("q") or [""])[0], (qs.get("patient") or [""])[0]))
+            return
+        if u.path == "/api/preview":
+            self._json(preview_needle(
+                (qs.get("code") or ["LU1"])[0], (qs.get("pol") or ["SE"])[0],
+                float((qs.get("dep") or ["6"])[0]), float((qs.get("lim") or ["12"])[0]),
+                (qs.get("bone") or ["bone"])[0], (qs.get("lang") or ["ru"])[0]
+            ))
+            return
+        if u.path == "/api/patients":
+            self._json(list_patient_cards())
+            return
+        if u.path == "/api/report":
+            txt = LOG_FILE.read_text(encoding="utf-8") if LOG_FILE.exists() else ""
+            self._json({"ok": True, "report": txt})
+            return
+        super().do_GET()
+
+    def do_POST(self):
+        p = urlparse(self.path).path
+        length = int(self.headers.get("Content-Length", 0))
+        req = json.loads(self.rfile.read(length) or b"{}")
+        if p == "/api/needle":
+            self._json(apply_needle(req))
+        elif p == "/api/patient/save":
+            self._json(save_patient_card(req))
+        elif p == "/api/patient/delete":
+            self._json(delete_patient_card(req))
+        else:
+            self._json({"error": "not found"}, 404)
+
+    def log_message(self, *args):
+        pass
+
+if __name__ == "__main__":
+    ThreadingHTTPServer.allow_reuse_address = True
+    print(f"[THHF-FUSION] Единый сервер (3D + Ядро + Anamnesis): http://127.0.0.1:{PORT}", flush=True)
+    ThreadingHTTPServer(("127.0.0.1", PORT), FusionHandler).serve_forever()

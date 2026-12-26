@@ -128,6 +128,59 @@ class HyperbolicSemanticRouter:
         is_heat = ("热" in all_txt) or ("火" in all_txt) or (self.pole_affinity(u_ctx, "热") > 0.28)
         is_damp = ("湿" in all_txt) or ("痰" in all_txt) or (self.pole_affinity(u_ctx, "湿") > 0.28)
 
+        # Многоязычный мост через 152k векторы Qwen (organism_v1.phb) + центрированные полюса 12 меридианов в B^16
+        phb_p = os.path.join(self.weights_dir, "organism_v1.phb")
+        voc_p = os.path.join(self.weights_dir, "vocab_152k.json")
+        if not hasattr(self, "_qwen_poles") and os.path.exists(phb_p) and os.path.exists(voc_p):
+            import struct as _st
+            with open(phb_p, "rb") as _f:
+                _, _, _rows, _dim, _, _ = _st.unpack("<4sIIII44s", _f.read(64))
+                self._qwen_ball = np.frombuffer(_f.read(_rows * _dim * 2), dtype=np.float16).reshape(_rows, _dim).astype(np.float32)
+            _voc = json.load(open(voc_p, encoding="utf-8"))
+            self._qwen_tok = {}
+            for _i, _t in enumerate(_voc):
+                _tl = _t.lstrip("Ġ ").lower().strip()
+                if len(_tl) >= 1 and _tl not in self._qwen_tok:
+                    self._qwen_tok[_tl] = _i
+            def _qproj(s: str) -> np.ndarray:
+                toks = re.findall(r"[\u4e00-\u9fff]{1,2}", s) + [w.lower() for w in re.findall(r"[\u0400-\u04FFA-Za-z]{3,}", s)]
+                vs = []
+                for tk in toks:
+                    if tk in self._qwen_tok:
+                        vs.append(self._qwen_ball[self._qwen_tok[tk]])
+                    else:
+                        for c in (5, 4, 3):
+                            if len(tk) >= c and tk[:c] in self._qwen_tok:
+                                vs.append(self._qwen_ball[self._qwen_tok[tk[:c]]])
+                                break
+                if not vs:
+                    return np.zeros(16, dtype=np.float32)
+                arr = np.array(vs, dtype=np.float32)
+                g = 1.0 / np.sqrt(np.maximum(1e-6, 1.0 - np.sum(arr ** 2, axis=1, keepdims=True)))
+                return np.sum(g * arr, axis=0) / np.sum(g)
+            self._qproj = _qproj
+            _poles_txt = {
+                "LU": "肺 咳嗽 气喘 咳痰 气短", "LI": "大肠 便秘 腹痛 牙痛 泄泻",
+                "ST": "胃 胃火 胃痛 呕吐 反酸 口臭", "SP": "脾 脾虚 湿困 腹胀 便溏",
+                "HT": "心 心火 心悸 失眠 口舌生疮", "SI": "小肠 咽痛 肩臂痛 小便赤",
+                "BL": "膀胱 腰背痛 恶寒 项强 小便不利", "KI": "肾 肾虚 腰膝酸软 耳鸣 盗汗",
+                "PC": "心包 胸闷 心烦 狂躁", "TE": "三焦 胁痛 耳聋 往来寒热",
+                "GB": "胆 胆火 口苦 胁痛 眩晕 易怒", "LR": "肝 肝郁 胁痛 郁怒 目赤 头痛",
+            }
+            _raw = {m: _qproj(tx) for m, tx in _poles_txt.items()}
+            _mu = np.mean(list(_raw.values()), axis=0)
+            self._qwen_poles = {m: v - _mu for m, v in _raw.items()}
+            self._qwen_mu = _mu
+
+        if hasattr(self, "_qwen_poles"):
+            zq = self._qproj(text) - self._qwen_mu
+            nz = float(np.linalg.norm(zq))
+            if nz > 1e-5:
+                for m, pv in self._qwen_poles.items():
+                    cos_sim = float(np.dot(zq, pv) / (nz * (float(np.linalg.norm(pv)) + 1e-8)))
+                    if cos_sim > 0.18 and m in ch_counts:
+                        ch_counts[m] += int(round(cos_sim * 10))
+
         top_chs = sorted(ch_counts.items(), key=lambda x: -x[1])
         active = [(ch, cnt) for ch, cnt in top_chs if cnt > 0][:3]
         for ch, _ in active:

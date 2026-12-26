@@ -72,7 +72,7 @@ class VirtualPatientEngine:
     def encode_complaints(self, text: str) -> np.ndarray:
         from hyperbolic_router import HyperbolicSemanticRouter
         if not hasattr(self, "_sem_router"):
-            self._sem_router = HyperbolicSemanticRouter(os.path.dirname(self.cases_path))
+            self._sem_router = HyperbolicSemanticRouter(self.swarm_dir)
         return self._sem_router.infer_channels_from_kb(text, MER_IDX)
 
     def encode_points(self, codes: list, S0: np.ndarray) -> np.ndarray:

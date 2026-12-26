@@ -1,7 +1,12 @@
 __pycache__/
 *.pyc
+*.so
+session_history.log
 cyr_dump.txt
 tree.txt
 anamnesis/*
 !anamnesis/.gitkeep
-weights/*.so
+web/site/node_modules/
+web/site/dist/
+web/site/public/body/
+web/site/public/data/
