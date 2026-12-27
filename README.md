@@ -61,12 +61,14 @@ Standard medical LLMs suffer from three structural flaws:
 * **Python 3.10+** (standard library + NumPy + SQLite; **no PyTorch, CUDA, or llama.cpp required**)
 * Any modern desktop browser (Firefox, Chrome, Edge) with WebGL enabled
 
-### Launch the 3D Simulator
+### Install & Launch (`pip` + `qibo` CLI)
 ```bash
-git clone https://github.com
+git clone https://github.com/pigeondoves/thhf-phc-v1.git
 cd thhf-phc-v1
-python3 fusion_launcher.py
+pip install -e .
+qibo
 ```
+*(Optional)* Recompile C kernels from `runtime_c/`, verify Lean 4 proofs, or run smoke tests via `make all` (`make build` / `make verify` / `make test`).
 
 Open **`http://localhost:5174/`** in your browser.  
 Use the floating language capsule (**`🌐 EN / RU / 中文`**) below the **岐伯 · THHF** logo to switch the UI, point nomenclature, and canonical treatise citations on the fly.
@@ -124,6 +126,7 @@ Every query passes through a five-layer mathematical fibration \(\pi: E \to B\) 
 
 ```text
 thhf-phc-v1/
+├── pyproject.toml          # Editable pip package manifest (`pip install -e .` -> `qibo`)
 ├── fusion_launcher.py      # Unified HTTP + API server (3D Web UI + C/Python TCM Core)
 ├── dist/                   # Ready-to-run production web bundle & Z-Anatomy 3D assets
 ├── docs/screenshots/       # Localized UI screenshots (en / ru / zh)

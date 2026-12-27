@@ -22,10 +22,10 @@ PORT = 5174
 
 os.chdir(str(CORE_DIR))
 sys.path.insert(0, str(CORE_DIR / "python_api"))
-from pack_organism import ensure_container_ready
-from fibration_core import QueryBase, UnifiedFibrationEngine
-from anamnesis_manager import AnamnesisManager
-from i18n_bundle import L
+from python_api.pack_organism import ensure_container_ready
+from python_api.fibration_core import QueryBase, UnifiedFibrationEngine
+from python_api.anamnesis_manager import AnamnesisManager
+from python_api.i18n_bundle import L
 
 ENG = UnifiedFibrationEngine(ensure_container_ready(str(WEIGHTS_DIR)))
 ENG.kb.conn.close()
@@ -514,7 +514,11 @@ class FusionHandler(SimpleHTTPRequestHandler):
     def log_message(self, *args):
         pass
 
-if __name__ == "__main__":
+def main():
     ThreadingHTTPServer.allow_reuse_address = True
     print(f"[THHF-FUSION] Единый сервер (3D + Ядро + Anamnesis): http://127.0.0.1:{PORT}", flush=True)
     ThreadingHTTPServer(("127.0.0.1", PORT), FusionHandler).serve_forever()
+
+
+if __name__ == "__main__":
+    main()

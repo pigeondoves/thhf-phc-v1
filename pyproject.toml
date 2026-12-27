@@ -1,0 +1,23 @@
+[build-system]
+requires = ["setuptools>=61.0"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "qibo"
+version = "1.0.0"
+description = "THHF-PHC v1.0: Proof-Carrying Non-Transformer AI in C + Lean 4"
+readme = "README.md"
+requires-python = ">=3.10"
+dependencies = [
+    "numpy>=1.24.0",
+]
+
+[project.scripts]
+qibo = "fusion_launcher:main"
+
+[tool.setuptools]
+py-modules = ["fusion_launcher"]
+
+[tool.setuptools.packages.find]
+where = ["."]
+include = ["python_api*"]

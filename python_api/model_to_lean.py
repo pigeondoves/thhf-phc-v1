@@ -4,7 +4,10 @@ import json
 import time
 import struct
 import subprocess
-from i18n_bundle import L
+try:
+    from .i18n_bundle import L
+except ImportError:
+    from i18n_bundle import L
 import numpy as np
 
 _DIR = os.path.abspath(os.path.join(os.path.dirname(os.path.abspath(__file__)), "../weights"))

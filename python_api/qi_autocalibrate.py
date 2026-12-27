@@ -3,7 +3,10 @@ import os
 import json
 import time
 import ctypes
-from i18n_bundle import L
+try:
+    from .i18n_bundle import L
+except ImportError:
+    from i18n_bundle import L
 import numpy as np
 
 _DIR = os.path.abspath(os.path.join(os.path.dirname(os.path.abspath(__file__)), "../weights"))
@@ -70,7 +73,10 @@ class VirtualPatientEngine:
         return np.ascontiguousarray(p, dtype=np.float32)
 
     def encode_complaints(self, text: str) -> np.ndarray:
-        from hyperbolic_router import HyperbolicSemanticRouter
+        try:
+            from .hyperbolic_router import HyperbolicSemanticRouter
+        except ImportError:
+            from hyperbolic_router import HyperbolicSemanticRouter
         if not hasattr(self, "_sem_router"):
             self._sem_router = HyperbolicSemanticRouter(self.swarm_dir)
         return self._sem_router.infer_channels_from_kb(text, MER_IDX)

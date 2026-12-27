@@ -1,6 +1,9 @@
 #!/usr/bin/env python3
 import os, re, json, datetime, tempfile
-from i18n_bundle import L, _BUNDLE
+try:
+    from .i18n_bundle import L, _BUNDLE
+except ImportError:
+    from i18n_bundle import L, _BUNDLE
 
 THREAD_FILE = os.path.join(tempfile.gettempdir(), "thhf_active_thread.jsonl")
 
@@ -59,7 +62,10 @@ class AnamnesisManager:
 
     def _router(self):
         if not hasattr(self, "_sem"):
-            from hyperbolic_router import HyperbolicSemanticRouter
+            try:
+                from .hyperbolic_router import HyperbolicSemanticRouter
+            except ImportError:
+                from hyperbolic_router import HyperbolicSemanticRouter
             self._sem = HyperbolicSemanticRouter(os.path.join(os.path.dirname(self.anamnesis_dir), "weights"))
         return self._sem
 

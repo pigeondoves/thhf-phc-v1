@@ -45,12 +45,14 @@
 * **Python 3.10+**（仅需标准库 + NumPy + SQLite；**无需 PyTorch、CUDA 或 llama.cpp**）
 * 任意支持 WebGL 的现代桌面浏览器（Firefox、Chrome、Edge）
 
-### 启动三维模拟器
+### 安装与启动（`pip` + `qibo` 命令）
 ```bash
-git clone https://github.com
+git clone https://github.com/pigeondoves/thhf-phc-v1.git
 cd thhf-phc-v1
-python3 fusion_launcher.py
+pip install -e .
+qibo
 ```
+*（可选）* 如需从 `runtime_c/` 重新编译 C 语言内核、校验 Lean 4 定理或运行冒烟测试，可执行 `make all`（`make build` / `make verify` / `make test`）。
 
 在浏览器中打开 **`http://localhost:5174/`**。  
 点击 **岐伯 · THHF** 徽标下方的悬浮语言胶囊（**`🌐 EN / RU / 中文`**），即可实时切换界面语言、穴位命名体系及经典文献引文。
@@ -108,6 +110,7 @@ python3 fusion_launcher.py
 
 ```text
 thhf-phc-v1/
+├── pyproject.toml          # pip 可编辑安装包配置（`pip install -e .` -> `qibo` 命令）
 ├── fusion_launcher.py      # 统一 HTTP + API 服务（三维 Web 界面 + C/Python 中医内核）
 ├── dist/                   # 预构建生产级前端资源与 Z-Anatomy 三维解剖资产
 ├── docs/screenshots/       # 多语言界面截图（en / ru / zh）

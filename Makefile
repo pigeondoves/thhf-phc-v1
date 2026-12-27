@@ -12,7 +12,7 @@ build:
 	$(CC) $(CFLAGS) runtime_c/qi_sim.c -o weights/libqi_sim.so -lm
 	$(CC) $(CFLAGS) runtime_c/phb_runtime.c -o weights/libphb_runtime.so -lm
 	$(CC) $(CFLAGS) runtime_c/connectome_cnb.c -o weights/libcnb_runtime.so -lm
-	$(CC) $(CFLAGS) runtime_c/tropical_forge.c weights/libqi_sim.so -o weights/libtropical_forge.so -Wl,-rpath,'$$ORIGIN' -lm
+	$(CC) $(CFLAGS) runtime_c/tropical_forge.c -Lweights -lqi_sim -o weights/libtropical_forge.so -Wl,-rpath,'$$ORIGIN' -lm
 	@echo "[BUILD] Готово: 5 библиотек .so собраны."
 
 verify:

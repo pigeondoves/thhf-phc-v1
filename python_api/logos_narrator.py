@@ -6,8 +6,14 @@ import sqlite3
 import ctypes
 import datetime
 import numpy as np
-from i18n_bundle import L
-from qi_autocalibrate import MER_IDX
+try:
+    from .i18n_bundle import L
+except ImportError:
+    from i18n_bundle import L
+try:
+    from .qi_autocalibrate import MER_IDX
+except ImportError:
+    from qi_autocalibrate import MER_IDX
 
 IDX_TO_CH = {v: k for k, v in MER_IDX.items()}
 

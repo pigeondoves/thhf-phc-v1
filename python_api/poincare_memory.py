@@ -4,7 +4,10 @@ import json
 import time
 import ctypes
 import sqlite3
-from i18n_bundle import L
+try:
+    from .i18n_bundle import L
+except ImportError:
+    from i18n_bundle import L
 import numpy as np
 from typing import List, Dict, Any
 

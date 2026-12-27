@@ -10,9 +10,18 @@ WEIGHTS_DIR = os.path.join(ROOT_DIR, "weights") if os.path.exists(os.path.join(R
 if API_DIR not in sys.path:
     sys.path.insert(0, API_DIR)
 
-from fibration_core import UnifiedFibrationEngine
-from anamnesis_manager import AnamnesisManager
-from i18n_bundle import L
+try:
+    from .fibration_core import UnifiedFibrationEngine
+except ImportError:
+    from fibration_core import UnifiedFibrationEngine
+try:
+    from .anamnesis_manager import AnamnesisManager
+except ImportError:
+    from anamnesis_manager import AnamnesisManager
+try:
+    from .i18n_bundle import L
+except ImportError:
+    from i18n_bundle import L
 
 def render_banner(lang: str):
     os.system("cls" if os.name == "nt" else "clear")

@@ -1,5 +1,8 @@
 import os
-from pack_organism import ensure_container_ready
+try:
+    from .pack_organism import ensure_container_ready
+except ImportError:
+    from pack_organism import ensure_container_ready
 CACHE_W = ensure_container_ready(os.path.abspath(os.path.join(os.path.dirname(os.path.abspath(__file__)), "../weights")))
 #!/usr/bin/env python3
 import os
@@ -16,10 +19,22 @@ import numpy as np
 _DIR = os.path.abspath(os.path.join(os.path.dirname(os.path.abspath(__file__)), "../weights"))
 sys.path.insert(0, _DIR)
 
-from poincare_memory import PoincareBallMemory
-from tcm_kb import TCMGraphRetriever
-from qi_autocalibrate import VirtualPatientEngine
-from cnb_speaker import ConnectomeEngine
+try:
+    from .poincare_memory import PoincareBallMemory
+except ImportError:
+    from poincare_memory import PoincareBallMemory
+try:
+    from .tcm_kb import TCMGraphRetriever
+except ImportError:
+    from tcm_kb import TCMGraphRetriever
+try:
+    from .qi_autocalibrate import VirtualPatientEngine
+except ImportError:
+    from qi_autocalibrate import VirtualPatientEngine
+try:
+    from .cnb_speaker import ConnectomeEngine
+except ImportError:
+    from cnb_speaker import ConnectomeEngine
 
 _PHB_LIB = ctypes.CDLL(os.path.join(_DIR, "libphb_runtime.so"))
 _PHB_LIB.phb_open.argtypes = [ctypes.c_char_p]
@@ -250,7 +265,10 @@ class UnifiedFibrationEngine:
             cm = re.search(r"\b([A-Z]{2})-?\d+\b", mn)
             if cm:
                 ch_code = cm.group(1)
-                from qi_autocalibrate import MER_IDX
+                try:
+                    from .qi_autocalibrate import MER_IDX
+                except ImportError:
+                    from qi_autocalibrate import MER_IDX
                 if ch_code in MER_IDX:
                     c_i = MER_IDX[ch_code]
                     if np.linalg.norm(S0_mat[c_i]) < 0.2:
@@ -342,7 +360,10 @@ class UnifiedFibrationEngine:
         }
 
     def phi4_speech(self, b: QueryBase, f0: Dict[str, Any], f1: Dict[str, Any], f2: Dict[str, Any], f3: Dict[str, Any]) -> Dict[str, Any]:
-        from logos_narrator import build_causal_narrative
+        try:
+            from .logos_narrator import build_causal_narrative
+        except ImportError:
+            from logos_narrator import build_causal_narrative
         return build_causal_narrative(self, b, f1, f2, f3)
 
     def section(self, query_text: str) -> TotalBundle:

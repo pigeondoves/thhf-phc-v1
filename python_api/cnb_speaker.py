@@ -44,7 +44,10 @@ class ConnectomeEngine:
         q_low = query.lower()
 
         # Определяем латеральный вектор (болезнь слева -> тянем вправо и наоборот)
-        from hyperbolic_router import HyperbolicSemanticRouter
+        try:
+            from .hyperbolic_router import HyperbolicSemanticRouter
+        except ImportError:
+            from hyperbolic_router import HyperbolicSemanticRouter
         if not hasattr(self, "_hrouter"):
             self._hrouter = HyperbolicSemanticRouter(os.path.dirname(os.fsdecode(self.cnb_path)))
         target_side = self._hrouter.detect_laterality(query)

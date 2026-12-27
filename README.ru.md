@@ -45,12 +45,14 @@
 * **Python 3.10+** (стандартная библиотека + NumPy + SQLite; **PyTorch, CUDA и llama.cpp не требуются**)
 * Любой современный десктопный браузер (Firefox, Chrome, Edge) с поддержкой WebGL
 
-### Запуск 3D-симулятора
+### Установка и запуск (`pip` + команда `qibo`)
 ```bash
-git clone https://github.com
+git clone https://github.com/pigeondoves/thhf-phc-v1.git
 cd thhf-phc-v1
-python3 fusion_launcher.py
+pip install -e .
+qibo
 ```
+*(Опционально)* Перекомпиляция C-ядер из `runtime_c/`, проверка теорем Lean 4 и дымовые тесты доступны через `make all` (`make build` / `make verify` / `make test`).
 
 Откройте **`http://localhost:5174/`** в браузере.  
 Используйте плавающую языковую капсулу (**`🌐 EN / RU / 中文`**) под логотипом **岐伯 · THHF**, чтобы на лету переключать интерфейс, номенклатуру точек и канонические цитаты.
@@ -108,6 +110,7 @@ python3 fusion_launcher.py
 
 ```text
 thhf-phc-v1/
+├── pyproject.toml          # Манифест pip-пакета (`pip install -e .` -> команда `qibo`)
 ├── fusion_launcher.py      # Единый HTTP + API сервер (3D-интерфейс + C/Python ядро ТКМ)
 ├── dist/                   # Готовый веб-бандл и 3D-ассеты Z-Anatomy
 ├── docs/screenshots/       # Локализованные скриншоты интерфейса (en / ru / zh)

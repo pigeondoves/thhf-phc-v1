@@ -89,7 +89,10 @@ if __name__ == "__main__":
     print(f"\n[PACKED] {out_p} ({os.path.getsize(out_p) / (1024*1024):.2f} MB) | Old files preserved.")
 
 import os
-from pack_organism import OrganismContainer, SECTIONS
+try:
+    from .pack_organism import OrganismContainer, SECTIONS
+except ImportError:
+    from pack_organism import OrganismContainer, SECTIONS
 
 def ensure_container_ready(weights_dir: str) -> str:
     bin_p = os.path.join(weights_dir, "thhf_organism.bin")

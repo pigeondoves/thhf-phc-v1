@@ -3,7 +3,10 @@ import os
 import json
 import struct
 import numpy as np
-from pack_organism import OrganismContainer
+try:
+    from .pack_organism import OrganismContainer
+except ImportError:
+    from pack_organism import OrganismContainer
 
 API_DIR = os.path.dirname(os.path.abspath(__file__))
 ROOT_DIR = os.path.abspath(os.path.join(API_DIR, ".."))
