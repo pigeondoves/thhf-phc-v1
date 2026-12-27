@@ -1,4 +1,5 @@
-[English](README.md) | **Русский** | [简体中文](README.zh-CN.md)
+[English](README.md) | **Русский** | [简体中文](README.zh-CN.md)  
+**Официальные зеркала:** [GitHub (`pigeondoves`)](https://github.com/pigeondoves/thhf-phc-v1) · [Gitee (`dimpablo`)](https://gitee.com/dimpablo/thhf-phc-v1) · [Hugging Face (`dimpablo`)](https://huggingface.co/dimpablo/thhf-phc-v1)
 
 > **Навигация по веткам:** Вы просматриваете ветку **`main`** (интерактивный 3D-симулятор иглоукалывания и трёхъязычный веб-интерфейс).  
 > Нужен лёгкий консольный движок, C-ядра и формальные доказательства на Lean 4 без 3D-ассетов? Переключитесь на **[ветку `cli`](../../tree/cli)**.

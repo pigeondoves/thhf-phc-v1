@@ -1,4 +1,5 @@
-[English](README.md) | [Русский](README.ru.md) | **简体中文**
+[English](README.md) | [Русский](README.ru.md) | **简体中文**  
+**官方镜像仓库：** [GitHub (`pigeondoves`)](https://github.com/pigeondoves/thhf-phc-v1) · [Gitee (`dimpablo`)](https://gitee.com/dimpablo/thhf-phc-v1) · [Hugging Face (`dimpablo`)](https://huggingface.co/dimpablo/thhf-phc-v1)
 
 > **分支导航：** 您当前查看的是 **`main`**（交互式三维针灸模拟器与三语 Web 界面）。  
 > 如需不含三维 Web 资源的轻量级无头命令行引擎、C 语言内核及 Lean 4 形式化证明，请切换至 **[`cli` 分支](../../tree/cli)**。

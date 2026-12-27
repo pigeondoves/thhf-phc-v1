@@ -14,7 +14,8 @@ tags:
   - zero-gpu
 ---
 
-**English** | [Русский](README.ru.md) | [简体中文](README.zh-CN.md)
+**English** | [Русский](README.ru.md) | [简体中文](README.zh-CN.md)  
+**Official Mirrors:** [GitHub (`pigeondoves`)](https://github.com/pigeondoves/thhf-phc-v1) · [Gitee (`dimpablo`)](https://gitee.com/dimpablo/thhf-phc-v1) · [Hugging Face (`dimpablo`)](https://huggingface.co/dimpablo/thhf-phc-v1)
 
 > **Branch Navigation:** You are viewing **`main`** (Interactive 3D Acupuncture Simulator & Trilingual Web UI).  
 > Looking for the lightweight headless CLI engine, C kernels, and Lean 4 formal proofs without 3D web assets? Switch to the **[`cli` branch](../../tree/cli)**.
