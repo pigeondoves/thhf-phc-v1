@@ -1,5 +1,7 @@
 ---
-license: mit
+license: other
+license_name: bsl-1.1
+license_link: LICENSE
 language:
   - en
   - ru
@@ -146,3 +148,11 @@ thhf-phc-v1/
 This software is a computational research and educational simulator for formal verification and Traditional Chinese Medicine modeling. It is not a certified medical device and must not be used for clinical diagnosis or treatment.
 
 Released under the [MIT License](LICENSE).
+
+## License & Contact
+
+Licensed under **Business Source License 1.1 (`BUSL-1.1`)**, changing to **Apache-2.0** on `2030-12-27` (see `LICENSE`).
+Contributing, collaboration, or commercial licensing:
+
+- **Telegram:** [@pigeondoves](https://t.me/pigeondoves)
+- **Email:** [dimpablo@yandex.ru](mailto:dimpablo@yandex.ru)
