@@ -238,9 +238,12 @@ def make_case(lang="ru", custom_q="", patient="", probed_s0=None):
     if diag_quote:
         brief += f"\n\n[CANON_DIAG]: {diag_quote}"
 
+    rec_pts_init = re.findall(r"\(([A-Z]{2}\d+)\s", exp)
     ST.update({
         "idx": ST["idx"] + 1, "q": q, "vital": v0, "guofied": False, "phase": phase,
-        "needles": [], "needles_log": [], "state": st_map, "suspect_state": copy.deepcopy(st_map),
+        "needles": [], "needles_log": [], "treat_needles": [],
+        "plan_chain": rec_pts_init, "plan_speech": exp,
+        "state": st_map, "suspect_state": copy.deepcopy(st_map),
         "initial_sick": init_sick, "healed": set(), "fibers": (b, f0, f1, f2, f3),
     })
     hdr_lbl = {"ru": ("КЕЙС", "Пациент", "Режим"), "en": ("CASE", "Patient", "Mode"), "zh": ("病例", "患者", "模式")}[lang]
@@ -342,18 +345,43 @@ def apply_needle(req: dict) -> dict:
     rem_sick = [m for m in MERS if max(abs(x) for x in ST["state"][m]) >= THRESH["syndrome"]]
     onames = ORG_NAMES.get(lang, {})
 
+    if not is_probe and code not in ST.setdefault("treat_needles", []):
+        ST["treat_needles"].append(code)
+
+    plan_chain = list(ST.get("plan_chain") or [])
+    treat_done = set(ST.get("treat_needles") or [])
+    plan_completed = bool(plan_chain) and all(p in treat_done for p in plan_chain)
+
     if not rem_sick and not is_probe:
+        ST["plan_chain"] = []
         new_speech = {
             "ru": "✅ Острые патологические паттерны во всех 12 меридианах сняты, баланс Ци, Крови, Жара и Сырости восстановлен. Дальнейшее введение игл не требуется — при необходимости зафиксируйте новый профиль кнопкой «💾 Сохранить в модель».",
             "en": "✅ Acute pathological patterns across all 12 meridians are cleared; Qi, Blood, Heat, and Dampness balance is restored. No further needling is required—save the updated tensor to the patient model if desired.",
             "zh": "✅ 十二经脉急性病机已平复，气血寒热湿重归调和。无需继续进针，可点击「💾 Сохранить в модель」将新张量写入患者档案。",
         }[lang]
+    elif is_probe or (plan_chain and not plan_completed):
+        # Проба Дэ-ци или незавершённый курс текущего рецепта: сохраняем назначенный план до выполнения всех шагов
+        base_speech = ST.get("plan_speech") or ""
+        pending = [p for p in plan_chain if p not in treat_done]
+        if not is_probe and pending:
+            prog_line = {
+                "ru": f"⏳ Прогресс текущего рецепта: выполнено {len(plan_chain) - len(pending)}/{len(plan_chain)} (осталось выполнить: {', '.join(pending)}).",
+                "en": f"⏳ Current prescription progress: {len(plan_chain) - len(pending)}/{len(plan_chain)} completed (remaining: {', '.join(pending)}).",
+                "zh": f"⏳ 当前处方进度：已完成 {len(plan_chain) - len(pending)}/{len(plan_chain)} 步（待执行：{', '.join(pending)}）。",
+            }[lang]
+            new_speech = f"{prog_line}\n{base_speech}"
+        else:
+            new_speech = base_speech
+        diag_keep = fetch_diag_canon(rem_sick or list(ST["initial_sick"]), ST["q"], lang)
+        if diag_keep and "[CANON_DIAG]:" not in new_speech:
+            new_speech = f"{new_speech}\n\n[CANON_DIAG]: {diag_keep}"
     else:
+        # Все шаги текущего плана выполнены -> пересчитываем новый рецепт от сдвинутой матрицы органов!
         qb_step = copy.deepcopy(qb)
         qb_step.probed_tensor = s_after
-        qb_step.used_points = list(ST["needles"])
+        qb_step.used_points = list(ST["treat_needles"])
         rem_names = ", ".join(f"{onames.get(m, m)} ({m})" for m in rem_sick) if rem_sick else ST["q"]
-        done_str = ", ".join(ST["needles"])
+        done_str = ", ".join(ST["treat_needles"])
         qb_step.query = (
             f"Остаточный дисбаланс: {rem_names}. Выполнены точки: {done_str}."
             if lang == "ru" else
@@ -367,6 +395,8 @@ def apply_needle(req: dict) -> dict:
         f3_cur["vital_after"] = max(0, ST["vital"] + delta_v)
         f4_cur = ENG.phi4_speech(qb_step, f0, f1, f2_cur, f3_cur)
         new_speech = (f4_cur or {}).get("text", "")
+        ST["plan_chain"] = re.findall(r"\(([A-Z]{2}\d+)\s", new_speech)
+        ST["plan_speech"] = new_speech
         diag_next = fetch_diag_canon(rem_sick, qb_step.query, lang)
         if diag_next:
             new_speech = f"{new_speech}\n\n[CANON_DIAG]: {diag_next}"
