@@ -1161,18 +1161,23 @@ export function initQiBoGame(viewer: any, explorer: any) {
     const isDistal = pt.index === 1 || pt.index === 11 || pt.index === 45;
     const safe = Number((isDistal ? Math.min(5.5, bdist * 0.7) : bdist * 0.85).toFixed(1));
     document.getElementById('qb-pt')!.textContent = `${pt.code} (${pt.name_zh}) · ${pt.meridian}`;
-    document.getElementById('qb-bone')!.textContent = (QIBO_DICT[lang as UiLang] || QIBO_DICT.ru).boneSafe(pt.nearest_bone, bdist, safe);
+    const dictCur: any = QIBO_DICT[lang as UiLang] || QIBO_DICT.ru;
+    const boneTxt = typeof dictCur.boneSafe === 'function'
+      ? dictCur.boneSafe(pt.nearest_bone, bdist, safe)
+      : (lang === 'zh'
+          ? `最近骨：${pt.nearest_bone || '—'} (${bdist} mm · 安全 ≤ ${safe} mm)`
+          : lang === 'en'
+            ? `Bone: ${pt.nearest_bone || '—'} (${bdist} mm · safe ≤ ${safe} mm)`
+            : `Кость: ${pt.nearest_bone || '—'} (${bdist} мм · безопасно ≤ ${safe} мм)`);
+    document.getElementById('qb-bone')!.textContent = boneTxt;
     const sl = document.getElementById('qb-depth') as HTMLInputElement;
     sl.value = String(Math.min(35, safe));
     document.getElementById('qb-dval')!.textContent = `${sl.value} ${(QIBO_DICT[lang as UiLang] || QIBO_DICT.ru).mmUnit}`;
     fetchPreview();
-    if (pt.id && typeof explorer?.selectPoint === 'function') {
-      try { explorer.selectPoint(pt.id); } catch (_) {}
-    }
-    if (typeof viewer.focusPoint === 'function') {
-      viewer.focusPoint(pt, 620, true);
-    } else if (pt.pos && typeof viewer.focusCoord === 'function') {
-      viewer.focusCoord(pt.pos, 620, true);
+    if (typeof explorer?.select === 'function') {
+      explorer.select(pt, true, true);
+    } else if (typeof viewer.focusPoint === 'function') {
+      viewer.focusPoint(pt, undefined, true);
     }
   };
 
@@ -1194,9 +1199,9 @@ export function initQiBoGame(viewer: any, explorer: any) {
     const hit = fuzzy.find((p: any) => String(p.side || '').toUpperCase() === wantSide) || fuzzy[0];
     if (hit) {
       selectPointObj(hit);
-      log((QIBO_DICT[lang as UiLang] || QIBO_DICT.ru).ptPickedLog(hit.code, hit.name_zh), '#3fb950');
+      log(lang === 'zh' ? `已定位穴位：${hit.code} (${hit.name_zh})` : lang === 'en' ? `Point located: ${hit.code} (${hit.name_zh})` : `Найдена точка: ${hit.code} (${hit.name_zh})`, '#3fb950');
     } else {
-      log((QIBO_DICT[lang as UiLang] || QIBO_DICT.ru).ptNotFoundLog(raw), '#d29922');
+      log(lang === 'zh' ? `未找到穴位：${raw}` : lang === 'en' ? `Point not found: ${raw}` : `Точка не найдена: ${raw}`, '#d29922');
     }
   };
 
