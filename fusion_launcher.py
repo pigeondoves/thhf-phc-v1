@@ -511,6 +511,19 @@ def _describe_probe_instruction(sess, info: dict, canon: str, target_c: dict, la
         what = f"Ловите у пациента после укола в {code}: {feat_desc}. (Маркеры базы: {markers})"
     return how, what
 
+def clear_patient_probe(req: dict) -> dict:
+    name = (req.get("name") or req.get("patient") or "").strip()
+    if name:
+        ANAM.open_patient(name)
+    ANAM.state.pop("probed_tensor_12x4", None)
+    ANAM.state["active_symptoms"] = [
+        s for s in ANAM.state.get("active_symptoms", [])
+        if not str(s["text"] if isinstance(s, dict) else s).startswith("Зонд #")
+    ]
+    ANAM.save_card(force=bool(name and not name.startswith("patient_")))
+    PROBE_SESSIONS.pop(ANAM.patient_id, None)
+    return {"ok": True, "patient": ANAM.patient_id, "patients": list_patient_cards()}
+
 def api_probe_start(req: dict) -> dict:
     import sys
     pa = os.path.join(os.path.dirname(os.path.abspath(__file__)), "python_api")
@@ -525,7 +538,8 @@ def api_probe_start(req: dict) -> dict:
     else:
         pid = sess.anam.patient_id
 
-    # Если у пациента уже есть данные опросника (Si Zhen / жалобы), инициализируем априор Байеса и стартовый тензор S_0
+    # 1) Если у пациента уже сохранён тензор зондирования (probed_tensor_12x4) — уточняем с его учётом
+    saved_probe = sess.anam.state.get("probed_tensor_12x4")
     exam_complaint = (sess.anam.state.get("tcm_exam") or {}).get("complaint", "").strip()
     non_probe_syms = [
         (s["text"] if isinstance(s, dict) else str(s))
@@ -535,20 +549,47 @@ def api_probe_start(req: dict) -> dict:
     ]
     prior_txt = exam_complaint or ", ".join(non_probe_syms)
     prior_note = ""
-    if prior_txt:
+    S_prior = None
+    gain = 3.2
+
+    if saved_probe and isinstance(saved_probe, list) and len(saved_probe) == 12:
+        S_saved = np.asarray(saved_probe, dtype=np.float32)
+        if float(np.linalg.norm(S_saved)) > 1e-4:
+            sess.S = np.clip(S_saved.copy(), -1.0, 1.0)
+            S_prior = S_saved
+            gain = 4.2
+            # Исключаем уже проверенные ранее точки из активного списка, чтобы EIG уточнял новые локусы
+            code_to_idx = {}
+            if isinstance(sess.tcb_meta, list):
+                for ii, mm in enumerate(sess.tcb_meta):
+                    if isinstance(mm, dict) and mm.get("code"):
+                        code_to_idx[str(mm["code"]).upper()] = ii
+            for s_item in sess.anam.state.get("active_symptoms", []):
+                if isinstance(s_item, dict) and s_item.get("superseded"):
+                    continue
+                stxt = s_item["text"] if isinstance(s_item, dict) else str(s_item)
+                m_pc = re.match(r"^Зонд #\d+\s+([A-Z]{2}\d+)\b", stxt)
+                if m_pc and m_pc.group(1) in code_to_idx:
+                    sess.visited_acu.add(code_to_idx[m_pc.group(1)])
+            prior_note = " (уточнение по сохранённому тензору)"
+
+    if S_prior is None and prior_txt:
         ctx_prior = sess.anam.build_contextual_query(prior_txt)
-        S_prior = np.asarray(ENG.vp.encode_complaints(ctx_prior), dtype=np.float32)
-        if float(np.linalg.norm(S_prior)) > 1e-4:
-            sess.S = np.clip(0.65 * S_prior, -1.0, 1.0)
-            p_flat = S_prior.ravel()
-            p_norm = max(1e-6, float(np.linalg.norm(p_flat)))
-            c_mat = sess.bayes.H_mats.reshape(len(sess.bayes.belief), -1)
-            c_norms = np.maximum(1e-6, np.linalg.norm(c_mat, axis=1))
-            cos_sim = (c_mat @ p_flat) / (c_norms * p_norm)
-            weights = np.exp(3.2 * np.clip(cos_sim, -1.0, 1.0))
-            sess.bayes.belief = (sess.bayes.belief * weights).astype(np.float32)
-            sess.bayes.belief /= max(1e-8, float(sess.bayes.belief.sum()))
+        S_cand = np.asarray(ENG.vp.encode_complaints(ctx_prior), dtype=np.float32)
+        if float(np.linalg.norm(S_cand)) > 1e-4:
+            sess.S = np.clip(0.65 * S_cand, -1.0, 1.0)
+            S_prior = S_cand
             prior_note = " (учтён анамнез опросника)"
+
+    if S_prior is not None:
+        p_flat = S_prior.ravel()
+        p_norm = max(1e-6, float(np.linalg.norm(p_flat)))
+        c_mat = sess.bayes.H_mats.reshape(len(sess.bayes.belief), -1)
+        c_norms = np.maximum(1e-6, np.linalg.norm(c_mat, axis=1))
+        cos_sim = (c_mat @ p_flat) / (c_norms * p_norm)
+        weights = np.exp(gain * np.clip(cos_sim, -1.0, 1.0))
+        sess.bayes.belief = (sess.bayes.belief * weights).astype(np.float32)
+        sess.bayes.belief /= max(1e-8, float(sess.bayes.belief.sum()))
 
     PROBE_SESSIONS[pid] = sess
     acu_idx, info, canon, target_c, eig = sess.select_next_probe_point()

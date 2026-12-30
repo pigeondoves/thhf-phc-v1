@@ -736,21 +736,26 @@ export function initQiBoGame(viewer: any, explorer: any) {
 
   const chipsBox = document.getElementById('qb-anam-chips')!;
   (window as any).__renderAnamChips = () => {
-    const D = QIBO_DICT[lang as UiLang] || QIBO_DICT.ru;
-    chipsBox.innerHTML = '';
-    (D.templates || []).forEach((tpl: any) => {
-      const b = document.createElement('button');
-      b.type = 'button'; b.className = 'qb-btn'; b.style.cssText = 'padding:2px 7px;font-size:10px;';
-      b.textContent = tpl.lbl;
-      b.onclick = () => {
-        (document.getElementById('qb-anam-comp') as HTMLTextAreaElement).value = tpl.comp;
-        (document.getElementById('qb-anam-tongue') as HTMLInputElement).value = tpl.tongue;
-        (document.getElementById('qb-anam-pulse') as HTMLInputElement).value = tpl.pulse;
-        (document.getElementById('qb-anam-thermo') as HTMLInputElement).value = tpl.thermo;
-        (document.getElementById('qb-anam-sleep') as HTMLInputElement).value = tpl.sleep;
-      };
-      chipsBox.appendChild(b);
-    });
+    const lblClear = lang === 'zh' ? '🧹 清除针刺探查数据' : (lang === 'en' ? '🧹 Clear probing tensor data' : '🧹 Стереть данные зондирования');
+    const hintTxt = lang === 'zh' ? '未清除时，下次探查将基于已保存张量继续精化' : (lang === 'en' ? 'If kept, next probe refines from saved tensor' : 'Пока не стёрто — новый зонд уточняет сохранённый тензор');
+    chipsBox.innerHTML = `<button type="button" id="qb-anam-clear-probe" class="qb-btn" style="padding:3px 9px;font-size:11px;border-color:#d29922;color:#e3b341;">${lblClear}</button><span style="font-size:10px;color:#8b949e;align-self:center;margin-left:4px;">${hintTxt}</span>`;
+    document.getElementById('qb-anam-clear-probe')!.onclick = async () => {
+      const pName = (document.getElementById('qb-anam-name') as HTMLInputElement)?.value?.trim() || '';
+      try {
+        const r = await fetch('/api/patient/clear_probe', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ name: pName }),
+        });
+        const j = await r.json();
+        if (j?.ok) {
+          log(`🧹 Данные зондирования для пациента «${j.patient}» очищены`, '#e3b341');
+          if (typeof (window as any).__refreshAnamList === 'function') (window as any).__refreshAnamList(j.patients);
+        }
+      } catch (e) {
+        log('⚠ Не удалось очистить данные зондирования (проверьте qibo)', '#f85149');
+      }
+    };
   };
   (window as any).__renderAnamChips?.(); document.querySelectorAll<HTMLButtonElement>('#qb-lang-dock [data-set-lang]').forEach((b) => b.classList.toggle('active', b.dataset.setLang === lang)); const ll = document.getElementById('qb-lang-lbl'); if (ll) ll.textContent = lang === 'zh' ? '中文' : lang.toUpperCase(); const cf = document.getElementById('qb-lang-cur-flag'); if (cf) { const activeSvg = document.querySelector('#qb-lang-dock [data-set-lang="' + lang + '"] svg'); if (activeSvg) cf.innerHTML = activeSvg.outerHTML; }
   const openReader = () => {
