@@ -259,6 +259,8 @@ class UnifiedFibrationEngine:
         ]
         enriched_query = f"{b.text} {' '.join(matched_names)}"
         S0_mat = self.vp.encode_complaints(enriched_query).copy()
+        if getattr(b, "probed_tensor", None) is not None:
+            S0_mat = np.array(b.probed_tensor, dtype=np.float32).reshape(12, 4)
 
         # Если запрос касается конкретной точки-усилителя (например, LI10 / ST36), моделируем исходный дефицит её канала
         for mn in matched_names:
@@ -366,12 +368,13 @@ class UnifiedFibrationEngine:
             from logos_narrator import build_causal_narrative
         return build_causal_narrative(self, b, f1, f2, f3)
 
-    def section(self, query_text: str) -> TotalBundle:
+    def section(self, query_text: str, probed_tensor=None) -> TotalBundle:
         t0 = time.perf_counter()
         self._qid += 1
         q_low = query_text.lower()
         is_acu = not any(w in query_text.lower() for w in self.thhf_cfg.get("domains", {}).get("formula_markers", []))
         b = QueryBase(query_id=self._qid, text=query_text, is_acu_domain=is_acu, on_transformer_bus=False)
+        b.probed_tensor = probed_tensor
 
         f0 = self.phi0_db(b)
         f1 = self.phi1_ball(b, f0)

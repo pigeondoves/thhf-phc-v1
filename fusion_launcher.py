@@ -448,6 +448,83 @@ def delete_patient_card(req: dict) -> dict:
                 p.unlink()
     return list_patient_cards()
 
+PROBE_SESSIONS = {}
+
+def api_probe_start(req: dict) -> dict:
+    import sys
+    pa = os.path.join(os.path.dirname(os.path.abspath(__file__)), "python_api")
+    if pa not in sys.path:
+        sys.path.insert(0, pa)
+    from probe_diagnostics import ActiveProbeSession
+    pid = (req.get("patient") or "").strip()
+    sess = ActiveProbeSession()
+    if pid:
+        sess.anam.open_patient(pid)
+    else:
+        pid = sess.anam.patient_id
+    PROBE_SESSIONS[pid] = sess
+    acu_idx, info, canon = sess.select_next_probe_point()
+    sess._cur_acu_idx = acu_idx
+    sess._cur_step = 1
+    target_map = {m: [round(float(x), 3) for x in sess.S[i]] for i, m in enumerate(["LU","LI","ST","SP","HT","SI","BL","KI","PC","TE","GB","LR"])}
+    return {
+        "ok": True,
+        "patient": pid,
+        "step": 1,
+        "max_steps": 4,
+        "done": False,
+        "point": info,
+        "canon": canon,
+        "clusters": sess.cluster_data["clusters"],
+        "target": target_map,
+        "summary": f"[ЗОНД 1/4 · Пустой человек S_0=0] Рекомендована точка {info.get('code','')} ({info.get('name','')}). Выберите наблюдаемый отклик Дэ-ци в карточке пациента.",
+    }
+
+def api_probe_step(req: dict) -> dict:
+    pid = (req.get("patient") or "").strip()
+    sess = PROBE_SESSIONS.get(pid)
+    if not sess:
+        return api_probe_start(req)
+    reply = str(req.get("reply", "0"))
+    matched_c = sess.apply_observation(sess._cur_acu_idx, reply)
+    step = sess._cur_step
+    info_prev = sess.tcb_meta[sess._cur_acu_idx] if isinstance(sess.tcb_meta, list) else {}
+    code_prev = info_prev.get("code", "")
+    sess.anam.update_from_query(f"Зонд #{step} {code_prev}: кластер [{matched_c['id']}] ({', '.join(matched_c['markers'][:3])})")
+
+    target_map = {m: [round(float(x), 3) for x in sess.S[i]] for i, m in enumerate(["LU","LI","ST","SP","HT","SI","BL","KI","PC","TE","GB","LR"])}
+    if step >= 4:
+        sess.anam.state["probed_tensor_12x4"] = sess.S.round(4).tolist()
+        sess.anam.save_card()
+        return {
+            "ok": True,
+            "patient": pid,
+            "step": step,
+            "max_steps": 4,
+            "done": True,
+            "matched_cluster": matched_c,
+            "target": target_map,
+            "summary": f"[ЗОНД ЗАВЕРШЁН · Lean 4 Bound 4/4] Отклик #{matched_c['id']} ({', '.join(matched_c['markers'][:3])}). Модель пациента S_4 сохранена в anamnesis/{pid}.md.",
+        }
+
+    acu_idx, info, canon = sess.select_next_probe_point()
+    sess._cur_acu_idx = acu_idx
+    sess._cur_step = step + 1
+    return {
+        "ok": True,
+        "patient": pid,
+        "step": step + 1,
+        "max_steps": 4,
+        "done": False,
+        "matched_cluster": matched_c,
+        "point": info,
+        "canon": canon,
+        "clusters": sess.cluster_data["clusters"],
+        "target": target_map,
+        "summary": f"[ЗОНД {step + 1}/4] Принят отклик #{matched_c['id']} ({', '.join(matched_c['markers'][:3])}). Следующая точка-зонд: {info.get('code','')} ({info.get('name','')}).",
+    }
+
+
 class FusionHandler(SimpleHTTPRequestHandler):
     def __init__(self, *args, **kwargs):
         super().__init__(*args, directory=str(DIST_DIR), **kwargs)
@@ -475,6 +552,7 @@ class FusionHandler(SimpleHTTPRequestHandler):
             if cand.exists():
                 return str(cand)
         return str(p_dist)
+
 
     def do_GET(self):
         u = urlparse(self.path)
@@ -508,6 +586,10 @@ class FusionHandler(SimpleHTTPRequestHandler):
             self._json(save_patient_card(req))
         elif p == "/api/patient/delete":
             self._json(delete_patient_card(req))
+        elif p == "/api/probe/start":
+            self._json(api_probe_start(req))
+        elif p == "/api/probe/step":
+            self._json(api_probe_step(req))
         else:
             self._json({"error": "not found"}, 404)
 

@@ -314,7 +314,7 @@ export function initQiBoGame(viewer: any, explorer: any) {
         </div>
         <div style="display:grid;grid-template-columns:230px 1fr;gap:12px;align-items:start;">
           <div style="background:#090c10;border:1px solid #21262d;border-radius:6px;padding:8px;display:flex;flex-direction:column;gap:6px;">
-            <div class="qb-sec-title"><span data-i18n="savedCardsLbl">Сохранённые карты</span><button id="qb-anam-new" class="qb-btn" data-i18n="newCardBtn" style="padding:2px 6px;font-size:10px;">+ Новый</button></div>
+            <div class="qb-sec-title"><span data-i18n="savedCardsLbl">Сохранённые карты</span><span style="display:flex;gap:4px;"><button id="qb-anam-probe" type="button" class="qb-btn" style="padding:2px 6px;font-size:10px;background:#1f6feb;border-color:#388bfd;color:#fff;">🧭 Зонд</button><button id="qb-anam-new" class="qb-btn" data-i18n="newCardBtn" style="padding:2px 6px;font-size:10px;">+ Новый</button></span></div>
             <div id="qb-pat-list" style="max-height:360px;overflow-y:auto;display:flex;flex-direction:column;gap:5px;font-size:11px;">Загрузка...</div>
           </div>
           <div style="display:flex;flex-direction:column;gap:8px;">
@@ -359,7 +359,11 @@ export function initQiBoGame(viewer: any, explorer: any) {
               <input id="qb-anam-bmi" type="checkbox"> <span data-i18n="anamBmiLbl">Повышенный ИМТ (учитывать поправку глубины BMI-SAT)</span>
             </label>
             <div class="qb-row" style="justify-content:flex-end;margin-top:4px;">
-              <button id="qb-anam-submit" class="qb-btn primary" data-i18n="anamSaveBtn" style="padding:8px 14px;">💾 Сохранить карту и рассчитать кейс</button>
+              <div id="qb-probe-panel" style="display:none;width:100%;background:#090c10;border:1px solid #1f6feb;border-radius:6px;padding:8px;margin-bottom:6px;">
+              <div id="qb-probe-status" style="font-size:11px;color:#58a6ff;font-weight:bold;margin-bottom:6px;"></div>
+              <div id="qb-probe-choices" style="display:grid;grid-template-columns:1fr 1fr;gap:5px;"></div>
+            </div>
+            <button id="qb-anam-submit" class="qb-btn primary" data-i18n="anamSaveBtn" style="padding:8px 14px;">💾 Сохранить карту и рассчитать кейс</button>
             </div>
           </div>
         </div>
@@ -820,7 +824,73 @@ export function initQiBoGame(viewer: any, explorer: any) {
 
   document.getElementById('qb-close-anam')!.onclick = closeModals;
   modalAnam.onclick = (e) => { if (e.target === modalAnam) closeModals(); };
-  document.getElementById('qb-anam-new')!.onclick = () => fillAnamForm();
+  document.getElementById('qb-anam-new')!.onclick = () => {
+    const pp = document.getElementById('qb-probe-panel');
+    if (pp) pp.style.display = 'none';
+    fillAnamForm();
+  };
+
+  const applyProbeFrame = (d: any) => {
+    if (d?.target) {
+      for (const m of MERS) {
+        if (Array.isArray(d.target[m])) state[m] = [...d.target[m]] as [number, number, number, number];
+      }
+      syncOrganGlow();
+      viewer.requestRender?.();
+    }
+    if (d?.summary) {
+      document.getElementById('qb-text')!.textContent = d.summary;
+    }
+    const panel = document.getElementById('qb-probe-panel')!;
+    const stEl = document.getElementById('qb-probe-status')!;
+    const chEl = document.getElementById('qb-probe-choices')!;
+    panel.style.display = 'block';
+    if (d?.done) {
+      stEl.textContent = d.summary || 'Зондирование завершено (Lean 4 Bound 4/4)';
+      chEl.innerHTML = '';
+      fetch('/api/patients').then(r => r.json()).then(pd => renderPatientList(pd.patients || [], d.patient)).catch(() => {});
+      return;
+    }
+    const ptCode = d?.point?.code || '';
+    const ptName = d?.point?.name || '';
+    stEl.textContent = `Шаг ${d.step}/${d.max_steps} · Точка-зонд: ${ptCode} (${ptName})`;
+    if (ptCode) {
+      (document.getElementById('qb-pt-search') as HTMLInputElement).value = ptCode;
+      document.getElementById('qb-pt-find')?.click();
+    }
+    chEl.innerHTML = '';
+    for (const c of (d?.clusters || [])) {
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = 'qb-btn';
+      btn.style.cssText = 'text-align:left;font-size:10px;padding:5px 7px;line-height:1.3;';
+      btn.textContent = `[${c.id}] ${(c.markers || []).slice(0, 3).join(' · ')}${c.gloss ? ' — ' + c.gloss.slice(0, 26) : ''}`;
+      btn.onclick = async () => {
+        const resp = await fetch('/api/probe/step', {
+          method: 'POST', headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ patient: d.patient, reply: String(c.id) })
+        });
+        const nxt = await resp.json();
+        applyProbeFrame(nxt);
+      };
+      chEl.appendChild(btn);
+    }
+  };
+
+  document.getElementById('qb-anam-probe')!.onclick = async () => {
+    const name = (document.getElementById('qb-anam-name') as HTMLInputElement).value.trim();
+    const r = await fetch('/api/probe/start', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ patient: name })
+    });
+    const d = await r.json();
+    if (d?.patient) {
+      (document.getElementById('qb-anam-name') as HTMLInputElement).value = d.patient;
+      (document.getElementById('qb-patient') as HTMLInputElement).value = d.patient;
+      document.getElementById('qb-pat-badge')!.textContent = `пациент: ${d.patient}`;
+    }
+    applyProbeFrame(d);
+  };
   document.getElementById('qb-open-anam')!.addEventListener('click', openAnamnesisModal);
   document.getElementById('qb-pat-badge')!.style.cursor = 'pointer';
   document.getElementById('qb-pat-badge')!.addEventListener('click', openAnamnesisModal);

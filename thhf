@@ -19,6 +19,11 @@ PY
     exit 0
 fi
 
+if [[ "$1" == "--mode" && "$2" == "probe" ]]; then
+    PYTHONPATH="$DIR/python_api" python3 "$DIR/python_api/probe_diagnostics.py" "$3"
+    exit 0
+fi
+
 if [ $# -gt 0 ]; then
     PYTHONPATH="$DIR/python_api" python3 - "$*" << 'PY'
 import sys, os

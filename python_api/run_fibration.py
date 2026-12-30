@@ -110,7 +110,7 @@ def main():
                 continue
 
             ctx_q = anam.build_contextual_query(q)
-            b = eng.section(ctx_q)
+            b = eng.section(ctx_q, probed_tensor=anam.state.get("probed_tensor_12x4"))
             first_line = b.speech_fiber["text"].splitlines()[0]
             anam.commit_outcome(b.qi_fiber, first_line)
 
