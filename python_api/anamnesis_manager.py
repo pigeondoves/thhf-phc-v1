@@ -98,7 +98,7 @@ class AnamnesisManager:
         return {"blocked": False}
 
     def build_contextual_query(self, raw_q: str) -> str:
-        active_texts = [s["text"] for s in self.state["active_symptoms"] if not s.get("superseded")][-2:]
+        active_texts = [(s["text"] if isinstance(s, dict) else str(s)) for s in self.state["active_symptoms"] if not (isinstance(s, dict) and s.get("superseded"))][-2:]
         poles = self._router().cfg.get("canonical_poles", {})
         const_tags = []
         if self.state["high_bmi"]:
@@ -122,7 +122,7 @@ class AnamnesisManager:
         p = self._card_path(self.patient_id)
         lg = self.lang
         active_lines = [
-            f"- {'~~[SUPERSEDED]~~ ' if s.get('superseded') else '**[ACTIVE]** '}{s['text']}"
+            f"- {'~~[SUPERSEDED]~~ ' if (isinstance(s, dict) and s.get('superseded')) else '**[ACTIVE]** '}{s['text'] if isinstance(s, dict) else s}"
             for s in self.state["active_symptoms"][-10:]
         ]
         hist_lines = [f"- {h}" for h in self.state["history_notes"][-12:]]

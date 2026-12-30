@@ -118,7 +118,12 @@ export function initQiBoGame(viewer: any, explorer: any) {
       .qb-btn:hover { background:#30363d; color:#fff; }
       .qb-btn.primary { background:#238636; border-color:#2ea043; color:#fff; }
       .qb-btn.accent { background:#1f6feb; border-color:#388bfd; color:#fff; }
-      #qb-dock {
+      @keyframes qbPulseBeacon {
+  0%, 100% { box-shadow: 0 0 0 0 rgba(88, 166, 255, 0.85); border-color: #58a6ff; }
+  50% { box-shadow: 0 0 14px 4px rgba(88, 166, 255, 0.45); border-color: #79c0ff; }
+}
+.qb-beacon-card { animation: qbPulseBeacon 1.4s infinite; }
+#qb-dock {
         position:fixed; top:12px; right:12px; width:340px; max-height:calc(100vh - 24px);
         background:rgba(13,17,23,0.95); border:1px solid #30363d; border-radius:10px;
         padding:12px; display:flex; flex-direction:column; gap:8px; z-index:9999; overflow-y:auto;
@@ -222,6 +227,18 @@ export function initQiBoGame(viewer: any, explorer: any) {
     </div>
 
     <div id="qb-dock">
+      <div id="qb-dock-probe" style="display:none;flex-direction:column;gap:8px;">
+        <div class="qb-sec-title" style="align-items:center;">
+          <span style="color:#58a6ff;font-weight:bold;">🧭 ДИАГНОСТИЧЕСКОЕ ЗОНДИРОВАНИЕ</span>
+          <button id="qb-probe-exit" type="button" class="qb-btn" style="padding:2px 7px;font-size:10px;">🚪 В лечение</button>
+        </div>
+        <div id="qb-probe-pt-card" class="qb-box qb-beacon-card" style="border:1px solid #388bfd;background:#0d1522;padding:8px;"></div>
+        <div class="qb-sec-title"><span>Ожидаемое явление / отклик (кластер БД)</span></div>
+        <div id="qb-probe-question" class="qb-box" style="font-size:12px;line-height:1.45;color:#e6edf3;background:#090c10;"></div>
+        <div class="qb-sec-title"><span>Степень выраженности у пациента</span></div>
+        <div id="qb-probe-grades" style="display:grid;grid-template-columns:1fr 1fr;gap:6px;"></div>
+        <div id="qb-probe-log" style="font-size:11px;color:#8b949e;max-height:130px;overflow-y:auto;border-top:1px solid #21262d;padding-top:6px;"></div>
+      </div>
       <div class="qb-sec-title" style="align-items:center;">
         <span data-i18n="clinTask">Клиническая задача</span>
         <span style="display:flex;gap:6px;align-items:center;">
@@ -230,7 +247,7 @@ export function initQiBoGame(viewer: any, explorer: any) {
         </span>
       </div>
       <div class="qb-row">
-        <div style="display:flex;gap:6px;align-items:center;"><input id="qb-query" class="qb-field" style="flex:1;" type="text" data-i18n-ph="queryPh" placeholder="Жалоба (подагра, язвы...)"><button id="qb-open-anam" type="button" class="qb-btn" data-i18n="mapBtn" style="padding:6px 9px;white-space:nowrap;">🩺 Карта</button></div>
+        <div style="display:flex;gap:6px;align-items:center;"><input id="qb-query" class="qb-field" style="flex:1;" type="text" data-i18n-ph="queryPh" placeholder="Жалоба (подагра, язвы...)"><button id="qb-open-anam" type="button" class="qb-btn" data-i18n="mapBtn" style="padding:6px 9px;white-space:nowrap;">🩺 Карта</button><button id="qb-direct-probe" type="button" class="qb-btn" style="padding:6px 9px;white-space:nowrap;background:#1f6feb;border-color:#388bfd;color:#fff;" title="Диагностическое зондирование с пустого человека">🧭 Зонд</button></div>
         <button id="qb-ask" class="qb-btn" data-i18n="askBtn">Задать</button>
       </div>
       <div class="qb-box" id="qb-text">Ожидание расслоения от ядра...</div>
@@ -359,11 +376,7 @@ export function initQiBoGame(viewer: any, explorer: any) {
               <input id="qb-anam-bmi" type="checkbox"> <span data-i18n="anamBmiLbl">Повышенный ИМТ (учитывать поправку глубины BMI-SAT)</span>
             </label>
             <div class="qb-row" style="justify-content:flex-end;margin-top:4px;">
-              <div id="qb-probe-panel" style="display:none;width:100%;background:#090c10;border:1px solid #1f6feb;border-radius:6px;padding:8px;margin-bottom:6px;">
-              <div id="qb-probe-status" style="font-size:11px;color:#58a6ff;font-weight:bold;margin-bottom:6px;"></div>
-              <div id="qb-probe-choices" style="display:grid;grid-template-columns:1fr 1fr;gap:5px;"></div>
-            </div>
-            <button id="qb-anam-submit" class="qb-btn primary" data-i18n="anamSaveBtn" style="padding:8px 14px;">💾 Сохранить карту и рассчитать кейс</button>
+              <button id="qb-anam-submit" class="qb-btn primary" data-i18n="anamSaveBtn" style="padding:8px 14px;">💾 Сохранить карту и рассчитать кейс</button>
             </div>
           </div>
         </div>
@@ -790,7 +803,13 @@ export function initQiBoGame(viewer: any, explorer: any) {
       const info = document.createElement('div');
       info.style.cssText = 'flex:1;min-width:0;';
       info.innerHTML = `<div style="font-weight:bold;color:#e6edf3;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${pt.patient_id} <span style="color:#3fb950;font-weight:normal;">(V:${pt.vital_qi})</span></div><div style="color:#8b949e;font-size:10px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${pt.complaint || (QIBO_DICT[lang as UiLang] || QIBO_DICT.ru).noComplaints}</div>`;
-      info.onclick = () => fillAnamForm(pt);
+      info.onclick = () => {
+        fillAnamForm(pt);
+        (document.getElementById('qb-patient') as HTMLInputElement).value = pt.patient_id || '';
+        const Dp = QIBO_DICT[lang as UiLang] || QIBO_DICT.ru;
+        document.getElementById('qb-pat-badge')!.textContent = pt.patient_id ? `${Dp.patPrefix}${pt.patient_id}` : Dp.patGeneral;
+        loadCase();
+      };
       const del = document.createElement('button');
       del.type = 'button'; del.className = 'qb-btn danger'; del.style.cssText = 'padding:2px 6px;font-size:10px;flex-shrink:0;';
       del.textContent = '🗑'; del.title = (QIBO_DICT[lang as UiLang] || QIBO_DICT.ru).delCardTitle;
@@ -830,67 +849,178 @@ export function initQiBoGame(viewer: any, explorer: any) {
     fillAnamForm();
   };
 
+  let probePulseTimer: any = null;
+  let probeBeaconMesh: THREE.Mesh | null = null;
+
+  const clearProbeBeacon = () => {
+    if (probePulseTimer) { clearInterval(probePulseTimer); probePulseTimer = null; }
+    if (probeBeaconMesh) {
+      probeBeaconMesh.parent?.remove(probeBeaconMesh);
+      probeBeaconMesh.geometry?.dispose?.();
+      (probeBeaconMesh.material as any)?.dispose?.();
+      probeBeaconMesh = null;
+    }
+  };
+
+  const setDockProbeMode = (active: boolean) => {
+    const dock = document.getElementById('qb-dock')!;
+    for (const ch of Array.from(dock.children) as HTMLElement[]) {
+      if (ch.id === 'qb-dock-probe') {
+        ch.style.display = active ? 'flex' : 'none';
+      } else {
+        ch.style.display = active ? 'none' : '';
+      }
+    }
+    if (!active) clearProbeBeacon();
+  };
+
+  document.getElementById('qb-probe-exit')!.onclick = () => {
+    setDockProbeMode(false);
+    document.getElementById('qb-ask')?.click();
+  };
+
+  const focusAndBlinkPoint = (ptCode: string) => {
+    if (!ptCode) return;
+    (document.getElementById('qb-pt-search') as HTMLInputElement).value = ptCode;
+    findAndSelectPoint();
+    clearProbeBeacon();
+    if (!selectedPt) return;
+
+    // Штатный метод камеры: сам разворачивает манекен нужной стороной (перед/спина/бок) и наезжает на точку
+    viewer.focusPoint?.(selectedPt, 460, true);
+
+    // Ставим 3D-маячок на координаты выбранной точки
+    const rawPos = selectedPt.position || selectedPt.pos || selectedPt.xyz || (Array.isArray(selectedPt) ? selectedPt : null);
+    let vx = 0, vy = 0, vz = 0, hasPos = false;
+    if (Array.isArray(rawPos) && rawPos.length >= 3) {
+      [vx, vy, vz] = rawPos; hasPos = true;
+    } else if (rawPos && typeof rawPos === 'object' && 'x' in rawPos) {
+      vx = Number(rawPos.x); vy = Number(rawPos.y); vz = Number(rawPos.z); hasPos = true;
+    } else if (typeof selectedPt.x === 'number') {
+      vx = selectedPt.x; vy = selectedPt.y; vz = selectedPt.z; hasPos = true;
+    }
+
+    if (hasPos && viewer?.scene) {
+      const geo = new THREE.SphereGeometry(7.5, 18, 18);
+      const mat = new THREE.MeshBasicMaterial({ color: 0xffd700, transparent: true, opacity: 0.95, depthTest: false });
+      probeBeaconMesh = new THREE.Mesh(geo, mat);
+      probeBeaconMesh.position.set(vx, vy, vz);
+      probeBeaconMesh.renderOrder = 999;
+      (viewer.lines?.group || viewer.scene).add(probeBeaconMesh);
+    }
+
+    let tick = 0;
+    probePulseTimer = setInterval(() => {
+      tick++;
+      const s = 0.75 + 0.65 * Math.abs(Math.sin(tick * 0.35));
+      if (probeBeaconMesh) {
+        probeBeaconMesh.scale.set(s, s, s);
+        (probeBeaconMesh.material as THREE.MeshBasicMaterial).opacity = 0.45 + 0.55 * Math.abs(Math.sin(tick * 0.35));
+      }
+      viewer.requestRender?.();
+    }, 80);
+  };
+
   const applyProbeFrame = (d: any) => {
+    setDockProbeMode(true);
     if (d?.target) {
       for (const m of MERS) {
         if (Array.isArray(d.target[m])) state[m] = [...d.target[m]] as [number, number, number, number];
       }
       syncOrganGlow();
+      applyVisualVisibility();
       viewer.requestRender?.();
     }
+    const ptCard = document.getElementById('qb-probe-pt-card')!;
+    const qBox = document.getElementById('qb-probe-question')!;
+    const gBox = document.getElementById('qb-probe-grades')!;
+    const pLog = document.getElementById('qb-probe-log')!;
+
     if (d?.summary) {
-      document.getElementById('qb-text')!.textContent = d.summary;
+      const line = document.createElement('div');
+      line.style.marginBottom = '4px';
+      line.textContent = d.summary;
+      pLog.prepend(line);
     }
-    const panel = document.getElementById('qb-probe-panel')!;
-    const stEl = document.getElementById('qb-probe-status')!;
-    const chEl = document.getElementById('qb-probe-choices')!;
-    panel.style.display = 'block';
+
     if (d?.done) {
-      stEl.textContent = d.summary || 'Зондирование завершено (Lean 4 Bound 4/4)';
-      chEl.innerHTML = '';
-      fetch('/api/patients').then(r => r.json()).then(pd => renderPatientList(pd.patients || [], d.patient)).catch(() => {});
+      clearProbeBeacon();
+      ptCard.innerHTML = `<b style="color:#3fb950;">✅ Зондирование завершено</b><div style="font-size:11px;color:#c9d1d9;margin-top:4px;">${d.summary || ''}</div>`;
+      qBox.textContent = 'Модель пациента сформирована из пустого состояния. Нажмите кнопку ниже, чтобы подобрать лечение по выявленному профилю.';
+      gBox.innerHTML = `<button type="button" id="qb-probe-to-treat" class="qb-btn primary" style="grid-column:1/-1;padding:8px;">⚡ Перейти к лечению пациента</button>`;
+      document.getElementById('qb-probe-to-treat')!.onclick = () => {
+        setDockProbeMode(false);
+        document.getElementById('qb-ask')?.click();
+      };
       return;
     }
+
     const ptCode = d?.point?.code || '';
     const ptName = d?.point?.name || '';
-    stEl.textContent = `Шаг ${d.step}/${d.max_steps} · Точка-зонд: ${ptCode} (${ptName})`;
-    if (ptCode) {
-      (document.getElementById('qb-pt-search') as HTMLInputElement).value = ptCode;
-      document.getElementById('qb-pt-find')?.click();
-    }
-    chEl.innerHTML = '';
-    for (const c of (d?.clusters || [])) {
+    const howTxt = d?.how_to_needle || d?.canon || '';
+    const whatTxt = d?.expected_features || '';
+    focusAndBlinkPoint(ptCode);
+
+    ptCard.innerHTML = `
+      <div style="display:flex;justify-content:space-between;align-items:center;">
+        <b style="color:#ffd700;font-size:13px;">🎯 Шаг ${d.step}/${d.max_steps}: ${ptCode} (${ptName})</b>
+        <span style="font-size:10px;color:#8b949e;">H=${d.entropy_bits ?? '—'} бит · EIG=${d.eig_bits ?? '—'}</span>
+      </div>
+      <div style="font-size:11.5px;color:#e6edf3;margin-top:6px;line-height:1.45;"><b>Куда и как колоть:</b> ${howTxt}</div>
+    `;
+
+    qBox.innerHTML = `<b style="color:#58a6ff;">Какие ощущения/феномены ловить:</b><div style="margin-top:4px;">${whatTxt}</div>`;
+
+    const grades = [
+      { val: 0.0, lbl: '0 · Нет отклика' },
+      { val: 0.33, lbl: '1 · Слабо' },
+      { val: 0.66, lbl: '2 · Умеренно' },
+      { val: 1.0, lbl: '3 · Сильно / ярко' },
+    ];
+    gBox.innerHTML = '';
+    for (const g of grades) {
       const btn = document.createElement('button');
       btn.type = 'button';
-      btn.className = 'qb-btn';
-      btn.style.cssText = 'text-align:left;font-size:10px;padding:5px 7px;line-height:1.3;';
-      btn.textContent = `[${c.id}] ${(c.markers || []).slice(0, 3).join(' · ')}${c.gloss ? ' — ' + c.gloss.slice(0, 26) : ''}`;
+      btn.className = g.val > 0 ? 'qb-btn primary' : 'qb-btn';
+      btn.style.cssText = 'padding:7px 6px;font-size:11px;';
+      btn.textContent = g.lbl;
       btn.onclick = async () => {
         const resp = await fetch('/api/probe/step', {
           method: 'POST', headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ patient: d.patient, reply: String(c.id) })
+          body: JSON.stringify({ patient: d.patient, lang, intensity: g.val, grade_label: g.lbl })
         });
         const nxt = await resp.json();
         applyProbeFrame(nxt);
       };
-      chEl.appendChild(btn);
+      gBox.appendChild(btn);
     }
   };
 
-  document.getElementById('qb-anam-probe')!.onclick = async () => {
-    const name = (document.getElementById('qb-anam-name') as HTMLInputElement).value.trim();
-    const r = await fetch('/api/probe/start', {
-      method: 'POST', headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ patient: name })
-    });
-    const d = await r.json();
-    if (d?.patient) {
-      (document.getElementById('qb-anam-name') as HTMLInputElement).value = d.patient;
-      (document.getElementById('qb-patient') as HTMLInputElement).value = d.patient;
-      document.getElementById('qb-pat-badge')!.textContent = `пациент: ${d.patient}`;
+  const startActiveProbe = async () => {
+    const name = (document.getElementById('qb-anam-name') as HTMLInputElement).value.trim() || (document.getElementById('qb-patient') as HTMLInputElement).value.trim();
+    closeModals();
+    try {
+      const r = await fetch('/api/probe/start', {
+        method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ patient: name, lang })
+      });
+      if (!r.ok) throw new Error(`HTTP ${r.status}`);
+      const d = await r.json();
+      setConn(true);
+      if (d?.patient) {
+        (document.getElementById('qb-anam-name') as HTMLInputElement).value = d.patient;
+        (document.getElementById('qb-patient') as HTMLInputElement).value = d.patient;
+        document.getElementById('qb-pat-badge')!.textContent = `пациент: ${d.patient}`;
+      }
+      applyProbeFrame(d);
+    } catch {
+      setConn(false);
+      log('⚠ Сервер qibo не запущен на 5174 — запустите qibo в терминале', '#f85149');
     }
-    applyProbeFrame(d);
   };
+
+  document.getElementById('qb-anam-probe')!.onclick = startActiveProbe;
+  document.getElementById('qb-direct-probe')!.onclick = startActiveProbe;
   document.getElementById('qb-open-anam')!.addEventListener('click', openAnamnesisModal);
   document.getElementById('qb-pat-badge')!.style.cursor = 'pointer';
   document.getElementById('qb-pat-badge')!.addEventListener('click', openAnamnesisModal);

@@ -94,6 +94,7 @@ def build_or_load_empirical_clusters(reader: OrganismContainer, db_path: str, k_
 
 class ActiveProbeSession:
     def __init__(self):
+        from probe_bayes import BayesianProbeEngine
         self.cache_dir = ensure_container_ready(WEIGHTS_DIR)
         self.reader = OrganismContainer(os.path.join(WEIGHTS_DIR, "thhf_organism.bin"))
         self.db_path = os.path.join(WEIGHTS_DIR, "tcm_graph.db")
@@ -117,64 +118,36 @@ class ActiveProbeSession:
             ctypes.POINTER(ctypes.c_float),
         ]
 
-        phb_raw = self.reader.read_bytes("phb_distillate")
-        _, _, rows_n, dim_ball, _, _ = struct.unpack("<4sIIII44s", phb_raw[:64])
-        self.ball = np.frombuffer(phb_raw, dtype=np.float16, count=rows_n * dim_ball, offset=64).reshape(rows_n, dim_ball).astype(np.float32)
-        vocab = self.reader.read_json("vocab_152k")
-        self.tok_map = {t.lstrip("Ġ ").lower().strip(): i for i, t in enumerate(vocab) if t.lstrip("Ġ ").strip()}
-
+        self.bayes = BayesianProbeEngine(self.cache_dir, self.tcb_chs, self.tcb_adj, self.cluster_data["clusters"], reader=self.reader)
         self.S = np.zeros((12, 4), dtype=np.float32)
         self.visited_acu = set()
+        self.visited_clusters = set()
         self.anam = AnamnesisManager(REPO_ROOT)
 
     def select_next_probe_point(self) -> tuple:
-        valid = (self.tcb_adj < 1e8).astype(np.int32)
-        best_score, best_idx = -1e9, 0
-        for i in range(self.n_acu):
-            if i in self.visited_acu:
-                continue
-            ch = int(self.tcb_chs[i])
-            if ch < 0 or ch >= 12:
-                continue
-            unexplored = 2.5 if float(np.linalg.norm(self.S[ch])) < 0.05 else 0.4
-            deg = int(valid[2 * i].sum() + valid[2 * i + 1].sum())
-            score = unexplored + 0.15 * deg + float(self.tcb_gains[i])
-            if score > best_score:
-                best_score, best_idx = score, i
-
+        best_idx, target_c, eig = self.bayes.select_optimal_pair(self.visited_acu, self.visited_clusters)
         self.visited_acu.add(best_idx)
+        self.visited_clusters.add(int(target_c["id"]))
         info = self.tcb_meta[best_idx] if isinstance(self.tcb_meta, list) else self.tcb_meta.get(str(best_idx), {})
         code = info.get("code", f"PT_{best_idx}")
         con = sqlite3.connect(self.db_path)
         row = con.execute("SELECT snippet FROM evidence WHERE id LIKE ? AND length(snippet) > 20 LIMIT 1", (f"%:{code}",)).fetchone()
         con.close()
-        return best_idx, info, (row[0][:200].replace("\n", " ") if row else "")
+        canon = row[0][:260].replace("\n", " ") if row else ""
+        return best_idx, info, canon, target_c, round(eig, 3)
 
-    def apply_observation(self, acu_idx: int, user_reply: str) -> dict:
-        clusters = self.cluster_data["clusters"]
-        chosen = None
-        if user_reply.strip().isdigit():
-            cid = int(user_reply.strip())
-            chosen = next((c for c in clusters if c["id"] == cid), None)
-        if chosen is None:
-            u_tang = _embed_tangent(user_reply, self.ball, self.tok_map)
-            chosen = max(clusters, key=lambda c: float(np.dot(u_tang, np.array(c["centroid"], dtype=np.float32)))) if np.any(u_tang) else clusters[0]
-
+    def apply_graded_observation(self, acu_idx: int, cluster_obj: dict, intensity: float) -> dict:
         ch = int(self.tcb_chs[acu_idx])
-        sub_aff = np.array(chosen.get("sub_affinity", [0.0, 0.0, 0.0, 0.0]), dtype=np.float32)
-        mer_aff = chosen.get("mer_affinity", {})
+        cid = int(cluster_obj["id"])
+        h_before, h_after, top_case = self.bayes.update_belief(ch, cid, intensity)
 
-        u_mer = np.zeros((12, 4), dtype=np.float32)
+        # Сочетаем апостериорное ожидание E[S] и прямой отклик в канале точки через (J - R)
+        S_bayes = self.bayes.posterior_state_12x4()
+        sub_aff = np.array(cluster_obj.get("sub_affinity", [0.0, 0.0, 0.0, 0.0]), dtype=np.float32)
         sub_dir = sub_aff / max(1e-5, float(np.linalg.norm(sub_aff)))
-        self.S[ch] = np.clip(self.S[ch] + 0.65 * sub_dir, -1.0, 1.0)
-        u_mer[ch] = 0.40 * sub_dir
-
-        if mer_aff:
-            top_m = max(mer_aff.items(), key=lambda kv: abs(kv[1]))[0]
-            if top_m in MERIDIANS:
-                m_i = MERIDIANS.index(top_m)
-                if m_i != ch:
-                    self.S[m_i] = np.clip(self.S[m_i] + 0.30 * sub_dir, -1.0, 1.0)
+        u_mer = np.zeros((12, 4), dtype=np.float32)
+        u_mer[ch] = float(intensity) * 0.45 * sub_dir
+        self.S = np.clip(0.55 * self.S + 0.45 * S_bayes + u_mer, -1.0, 1.0)
 
         S_out = np.zeros((12, 4), dtype=np.float32)
         self.lib_qi.qi_simulate_ph(
@@ -188,54 +161,9 @@ class ActiveProbeSession:
             S_out.ctypes.data_as(ctypes.POINTER(ctypes.c_float)),
         )
         self.S = S_out
-        return chosen
-
-    def render_body_ascii(self) -> str:
-        lines = ["  [Модель пациента: активные меридианы и потоки (Qi / Blood / Heat / Damp)]"]
-        active = [
-            f"    • {m:<2}: Qi={self.S[i,0]:+.2f} | Blood={self.S[i,1]:+.2f} | Heat={self.S[i,2]:+.2f} | Damp={self.S[i,3]:+.2f}"
-            for i, m in enumerate(MERIDIANS) if float(np.max(np.abs(self.S[i]))) >= 0.08
-        ]
-        return "\n".join(lines + (active if active else ["    (Пустой человек: S_0 = 0, аномалии не выявлены)"]))
-
-    def run_interactive(self, patient_name: str = ""):
-        if patient_name:
-            self.anam.open_patient(patient_name)
-        print("================================================================")
-        print(" РЕЖИМ АКТИВНОГО ЗОНДИРОВАНИЯ v2 (B^16-проекция | Lean 4 Bound = 4)")
-        print(" Стартовое состояние: пустой человек (S_0 = 0)")
-        print("================================================================")
-        print(self.render_body_ascii())
-
-        for step in range(1, 5):
-            acu_idx, info, canon = self.select_next_probe_point()
-            code, name = info.get("code", f"PT_{acu_idx}"), info.get("name", "")
-            print(f"\n--- Шаг {step}/4 | Ци Бо предлагает зондирующую точку: {code} ({name}) ---")
-            if canon:
-                print(f"  Каноническая опора: {canon}...")
-            print("  Наблюдаемые кластеры отклика (из статистики БД и B^16):")
-            for c in self.cluster_data["clusters"]:
-                gloss = f" ({c['gloss']})" if c.get("gloss") else ""
-                print(f"    [{c['id']}] {' · '.join(c['markers'][:4])}{gloss}")
-            try:
-                ans = input("  Введите номер кластера (0..7), описание отклика или /stop > ").strip()
-            except (EOFError, KeyboardInterrupt):
-                break
-            if not ans or ans in ("/stop", "/exit", "quit"):
-                break
-            matched_c = self.apply_observation(acu_idx, ans)
-            self.anam.update_from_query(f"Зонд #{step} {code}: кластер [{matched_c['id']}] ({', '.join(matched_c['markers'][:3])})")
-            print(f"\n  [Обновление графа по гиперболической проекции кластера #{matched_c['id']}]")
-            print(self.render_body_ascii())
-            if step == 3:
-                print("\n  [Lean 4 · three_probes_cover_active_hubs]: 117 активных хабов покрыты (8^3 = 512 >= 117).")
-            elif step == 4:
-                print("\n  [Lean 4 · pigeonhole_redundancy_at_step_four]: Достигнут информационный предел (8^4 = 4096 >= 2243).")
-
-        self.anam.state["probed_tensor_12x4"] = np.round(self.S, 4).tolist()
-        self.anam.save_card()
-        print(f"\n[ГОТОВО] Тензор S_4 и модель пациента сохранены в anamnesis/{self.anam.patient_id}.md")
-
-if __name__ == "__main__":
-    import sys
-    ActiveProbeSession().run_interactive(sys.argv[1] if len(sys.argv) > 1 else "")
+        return {
+            "h_before": round(h_before, 2),
+            "h_after": round(h_after, 2),
+            "eig_realized": round(max(0.0, h_before - h_after), 2),
+            "top_case": top_case,
+        }

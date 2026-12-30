@@ -450,6 +450,52 @@ def delete_patient_card(req: dict) -> dict:
 
 PROBE_SESSIONS = {}
 
+
+def _describe_probe_instruction(sess, info: dict, canon: str, target_c: dict, lang: str) -> tuple[str, str]:
+    code = info.get("code", "")
+    name = info.get("name", "")
+    ch = info.get("channel", "")
+    sub = target_c.get("sub_affinity", [0.0, 0.0, 0.0, 0.0])
+    # Определяем доминирующие оси отклика из гиперболической проекции B^16
+    axes_ru = [
+        ("движение Ци (распирание, ломота, прохождение импульса по каналу)", sub[0]),
+        ("наполнение Крови (тепло, пульсация, снятие спазма и скованности)", sub[1]),
+        ("выход Жара (прохлада, ясность в голове, успокоение сердца/сна)", sub[2]),
+        ("дренаж Сырости (лёгкость в теле/ногах, уменьшение отёка и тяжести)", sub[3]),
+    ]
+    axes_en = [
+        ("Qi flow (distension, soreness, radiating sensation along meridian)", sub[0]),
+        ("Blood perfusion (warmth, pulse softening, release of stiffness)", sub[1]),
+        ("Heat clearing (cooling, mental clarity, calming heart/sleep)", sub[2]),
+        ("Dampness drainage (lightness in limbs, reduced swelling/heaviness)", sub[3]),
+    ]
+    axes_zh = [
+        ("气机通调（酸胀得气、沿经络传导感）", sub[0]),
+        ("血脉和畅（温热感、痉挛与僵硬缓解）", sub[1]),
+        ("清热安神（头目清凉、心烦与睡眠改善）", sub[2]),
+        ("化湿利水（肢体轻快、沉重与水肿减轻）", sub[3]),
+    ]
+    pool = axes_zh if lang == "zh" else (axes_en if lang == "en" else axes_ru)
+    ranked = sorted(pool, key=lambda x: abs(x[1]), reverse=True)
+    feat_desc = f"{ranked[0][0]}; {ranked[1][0]}"
+    markers = ", ".join(target_c.get("markers", [])[:3])
+    loc_line = ""
+    for part in canon.split("|"):
+        if "Локализация" in part or "定位" in part:
+            loc_line = part.strip()
+            break
+
+    if lang == "zh":
+        how = f"将3D人体转向对应侧，在 {code}（{name}，{ch}）处垂直进针，小幅度捻转提插以候得气。{loc_line}"
+        what = f"针刺后患者是否出现【{feat_desc}】？（库匹配特征：{markers}）"
+    elif lang == "en":
+        how = f"Rotate model to target side, insert needle perpendicularly at {code} ({name}, {ch}), and gently twirl to elicit Deqi. {loc_line}"
+        what = f"After needling {code}, does the patient experience: {feat_desc}? (DB markers: {markers})"
+    else:
+        how = f"Камера наведена на точку {code} ({name}, канал {ch}). Введите иглу перпендикулярно на безопасную глубину и выполните мягкое вращение (10–15 сек) до появления отклика Дэ-ци. {loc_line}"
+        what = f"Ловите у пациента после укола в {code}: {feat_desc}. (Маркеры базы: {markers})"
+    return how, what
+
 def api_probe_start(req: dict) -> dict:
     import sys
     pa = os.path.join(os.path.dirname(os.path.abspath(__file__)), "python_api")
@@ -457,73 +503,68 @@ def api_probe_start(req: dict) -> dict:
         sys.path.insert(0, pa)
     from probe_diagnostics import ActiveProbeSession
     pid = (req.get("patient") or "").strip()
+    lang = (req.get("lang") or "ru").strip()
     sess = ActiveProbeSession()
     if pid:
         sess.anam.open_patient(pid)
     else:
         pid = sess.anam.patient_id
     PROBE_SESSIONS[pid] = sess
-    acu_idx, info, canon = sess.select_next_probe_point()
+    acu_idx, info, canon, target_c, eig = sess.select_next_probe_point()
     sess._cur_acu_idx = acu_idx
+    sess._cur_target_c = target_c
     sess._cur_step = 1
+    h0 = round(sess.bayes.entropy_bits(sess.bayes.belief), 2)
+    how_txt, what_txt = _describe_probe_instruction(sess, info, canon, target_c, lang)
     target_map = {m: [round(float(x), 3) for x in sess.S[i]] for i, m in enumerate(["LU","LI","ST","SP","HT","SI","BL","KI","PC","TE","GB","LR"])}
     return {
-        "ok": True,
-        "patient": pid,
-        "step": 1,
-        "max_steps": 4,
-        "done": False,
-        "point": info,
-        "canon": canon,
-        "clusters": sess.cluster_data["clusters"],
-        "target": target_map,
-        "summary": f"[ЗОНД 1/4 · Пустой человек S_0=0] Рекомендована точка {info.get('code','')} ({info.get('name','')}). Выберите наблюдаемый отклик Дэ-ци в карточке пациента.",
+        "ok": True, "patient": pid, "step": 1, "max_steps": 4, "done": False, "how_to_needle": how_txt, "expected_features": what_txt,
+        "point": info, "canon": canon, "target_cluster": target_c,
+        "eig_bits": eig, "entropy_bits": h0, "target": target_map,
+        "summary": f"[ЗОНД 1/4 · EIG={eig} бит | H={h0} бит] Точка: {info.get('code','')} ({info.get('name','')}). Проверьте реакцию на иглу.",
     }
 
 def api_probe_step(req: dict) -> dict:
     pid = (req.get("patient") or "").strip()
+    lang = (req.get("lang") or "ru").strip()
     sess = PROBE_SESSIONS.get(pid)
     if not sess:
         return api_probe_start(req)
-    reply = str(req.get("reply", "0"))
-    matched_c = sess.apply_observation(sess._cur_acu_idx, reply)
+    intensity = float(req.get("intensity", 0.0))
+    grade_lbl = str(req.get("grade_label", f"{int(round(intensity * 3))}/3"))
+    target_c = sess._cur_target_c
     step = sess._cur_step
     info_prev = sess.tcb_meta[sess._cur_acu_idx] if isinstance(sess.tcb_meta, list) else {}
     code_prev = info_prev.get("code", "")
-    sess.anam.update_from_query(f"Зонд #{step} {code_prev}: кластер [{matched_c['id']}] ({', '.join(matched_c['markers'][:3])})")
+
+    metrics = sess.apply_graded_observation(sess._cur_acu_idx, target_c, intensity)
+    sess.anam.update_from_query(f"Зонд #{step} {code_prev} [{grade_lbl}]: {', '.join(target_c['markers'][:3])}")
 
     target_map = {m: [round(float(x), 3) for x in sess.S[i]] for i, m in enumerate(["LU","LI","ST","SP","HT","SI","BL","KI","PC","TE","GB","LR"])}
-    if step >= 4:
+    acu_idx, info, canon, next_c, next_eig = sess.select_next_probe_point()
+
+    # Остановка по доказанному пределу Lean 4 (step >= 4) или при информационном насыщении (H <= 1.25 или EIG < 0.08)
+    is_saturated = (step >= 4) or (metrics["h_after"] <= 3.2) or (next_eig < 0.02)
+    if is_saturated:
         sess.anam.state["probed_tensor_12x4"] = sess.S.round(4).tolist()
         sess.anam.save_card()
+        reason = "Lean 4 Bound 4/4" if step >= 4 else f"информационное насыщение (H={metrics['h_after']} бит, EIG={next_eig} бит)"
         return {
-            "ok": True,
-            "patient": pid,
-            "step": step,
-            "max_steps": 4,
-            "done": True,
-            "matched_cluster": matched_c,
-            "target": target_map,
-            "summary": f"[ЗОНД ЗАВЕРШЁН · Lean 4 Bound 4/4] Отклик #{matched_c['id']} ({', '.join(matched_c['markers'][:3])}). Модель пациента S_4 сохранена в anamnesis/{pid}.md.",
+            "ok": True, "patient": pid, "step": step, "max_steps": 4, "done": True,
+            "metrics": metrics, "target": target_map,
+            "summary": f"[ЗОНД ЗАВЕРШЁН · {reason}] Ведущий паттерн: {metrics['top_case']}. Карта anamnesis/{pid}.md сохранена.",
         }
 
-    acu_idx, info, canon = sess.select_next_probe_point()
     sess._cur_acu_idx = acu_idx
+    sess._cur_target_c = next_c
     sess._cur_step = step + 1
+    how_txt, what_txt = _describe_probe_instruction(sess, info, canon, next_c, lang)
     return {
-        "ok": True,
-        "patient": pid,
-        "step": step + 1,
-        "max_steps": 4,
-        "done": False,
-        "matched_cluster": matched_c,
-        "point": info,
-        "canon": canon,
-        "clusters": sess.cluster_data["clusters"],
-        "target": target_map,
-        "summary": f"[ЗОНД {step + 1}/4] Принят отклик #{matched_c['id']} ({', '.join(matched_c['markers'][:3])}). Следующая точка-зонд: {info.get('code','')} ({info.get('name','')}).",
+        "ok": True, "patient": pid, "step": step + 1, "max_steps": 4, "done": False, "how_to_needle": how_txt, "expected_features": what_txt,
+        "point": info, "canon": canon, "target_cluster": next_c,
+        "eig_bits": next_eig, "entropy_bits": metrics["h_after"], "metrics": metrics, "target": target_map,
+        "summary": f"[ЗОНД {step + 1}/4 · H={metrics['h_after']} бит | EIG={next_eig} бит] Следующая точка: {info.get('code','')} ({info.get('name','')}).",
     }
-
 
 class FusionHandler(SimpleHTTPRequestHandler):
     def __init__(self, *args, **kwargs):
