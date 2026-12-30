@@ -950,7 +950,15 @@ export function initQiBoGame(viewer: any, explorer: any) {
       gBox.innerHTML = `<button type="button" id="qb-probe-to-treat" class="qb-btn primary" style="grid-column:1/-1;padding:8px;">⚡ Перейти к лечению пациента</button>`;
       document.getElementById('qb-probe-to-treat')!.onclick = () => {
         setDockProbeMode(false);
-        document.getElementById('qb-ask')?.click();
+        if (d?.treat_case) {
+          applyCase(d.treat_case);
+          const recPt = d.treat_case.recommended_point;
+          if (recPt) {
+            try { focusAndBlinkPoint(recPt); } catch (_) {}
+          }
+        } else {
+          document.getElementById('qb-ask')?.click();
+        }
       };
       return;
     }

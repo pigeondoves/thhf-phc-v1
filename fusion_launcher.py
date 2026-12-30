@@ -190,28 +190,35 @@ def fetch_diag_canon(channels: list[str], q_text: str = "", lang: str = "ru") ->
 def strip_spoilers(exp: str) -> str:
     """До укола убирает пошаговую рецептуру точек, но сохраняет картину дисбаланса и Каноническую опору лечения."""
     head = re.split(r"(?:На 1-м шаге|At step 1|第1步)", exp)[0].strip()
-    m_canon = re.search(r"(?:Каноническ(?:ая опора|ое обоснование)|Canonical (?:support|justification)|经典(?:依据|理论依据))([^:：\n]*[:：].*)$", exp, flags=re.S)
+    m_canon = re.search(r"(?:Опора и разбор|Canon & Clinical Commentary|典籍与医家按语|Каноническ(?:ая опора|ое обоснование)|Canonical (?:support|justification)|经典(?:依据|理论依据))([^:：\n]*[:：].*)$", exp, flags=re.S)
     if m_canon:
         treat_txt = f"[CANON_TREAT]{m_canon.group(1).strip()}"
         if treat_txt not in head:
             head = f"{head}\n{treat_txt}"
     return head
 
-def make_case(lang="ru", custom_q="", patient=""):
+def make_case(lang="ru", custom_q="", patient="", probed_s0=None):
     lang = lang if lang in PROMPTS else "ru"
     if patient:
         ANAM.open_patient(patient)
-    is_auto = not (custom_q or "").strip()
-    q = (custom_q or "").strip() or random.choice(CLINICAL_SEEDS[lang])
+    if probed_s0 is None and not (custom_q or "").strip() and ANAM.state.get("probed_tensor_12x4"):
+        probed_s0 = np.array(ANAM.state["probed_tensor_12x4"], dtype=np.float32)
+    is_auto = (not (custom_q or "").strip()) and (probed_s0 is None)
+    q = (custom_q or "").strip() or ("Профиль диагностического зондирования" if probed_s0 is not None else random.choice(CLINICAL_SEEDS[lang]))
     ANAM.update_from_query(q)
-    ctx_q = ANAM.build_contextual_query(q) if not is_auto else q
+    ctx_q = ANAM.build_contextual_query(q) if (not is_auto and probed_s0 is None) else q
 
     ENG.forced_lang = lang.upper()
     b = QueryBase(ST["idx"] + 1, ctx_q, True)
     f0 = ENG.phi0_db(b)
     f1 = ENG.phi1_ball(b, f0)
     f2 = ENG.phi2_connectome(b, f0, f1)
+    if probed_s0 is not None:
+        f2 = dict(f2 or {})
+        f2["s0_override"] = np.asarray(probed_s0, dtype=np.float32)
     f3 = ENG.phi3_qi(b, f0, f2)
+    if probed_s0 is not None:
+        f3["s0_mat"] = np.asarray(probed_s0, dtype=np.float32)
     f4 = ENG.phi4_speech(b, f0, f1, f2, f3)
 
     s0 = f3.get("s0_mat") if f3.get("s0_mat") is not None else ENG.vp.encode_complaints(ctx_q)
@@ -224,7 +231,8 @@ def make_case(lang="ru", custom_q="", patient=""):
     phase = "treat" if (v0 <= 250 or int(f3.get("path_before") or 0) >= 920) else "probe"
     diag_quote = fetch_diag_canon(list(init_sick), q, lang)
     q_label = {"ru": "Жалоба", "en": "Complaint", "zh": "主诉"}[lang]
-    brief = f"{q_label}: {q}\n" + strip_spoilers(exp)
+    body_txt = exp.strip() if probed_s0 is not None else strip_spoilers(exp)
+    brief = f"{q_label}: {q}\n" + body_txt
     if diag_quote:
         brief += f"\n\n[CANON_DIAG]: {diag_quote}"
 
@@ -238,10 +246,13 @@ def make_case(lang="ru", custom_q="", patient=""):
     ST["history_blocks"] = [init_blk]
     jlog(init_blk)
 
+    rec_pts = re.findall(r"\(([A-Z]{2}\d+)\s", exp)
     return {
         "id": ST["idx"], "patient": ANAM.patient_id, "phase": phase,
         "summary": f"[{lang.upper()} #{ST['idx']} · {phase.upper()}] {brief}",
         "full": exp, "report": init_blk, "target": st_map,
+        "recommended_point": rec_pts[0] if rec_pts else "",
+        "recommended_chain": rec_pts,
         "vital": v0, "thresholds": THRESH,
     }
 
@@ -553,9 +564,17 @@ def api_probe_step(req: dict) -> dict:
         sess.anam.state["probed_tensor_12x4"] = sess.S.round(4).tolist()
         sess.anam.save_card()
         reason = "Lean 4 Bound 4/4" if step >= 4 else f"информационное насыщение (H={metrics['h_after']} бит, EIG={next_eig} бит)"
+        treat_case = make_case(
+            lang=lang,
+            custom_q=f"Зондирование ({reason}): {metrics['top_case']}",
+            patient=pid,
+            probed_s0=sess.S.copy(),
+        )
+        treat_case["target"] = target_map
+        treat_case["phase"] = "treat"
         return {
             "ok": True, "patient": pid, "step": step, "max_steps": 4, "done": True,
-            "metrics": metrics, "target": target_map,
+            "metrics": metrics, "target": target_map, "treat_case": treat_case,
             "summary": f"[ЗОНД ЗАВЕРШЁН · {reason}] Ведущий паттерн: {metrics['top_case']}. Карта anamnesis/{pid}.md сохранена.",
         }
 

@@ -34,6 +34,7 @@ class AnamnesisManager:
         return os.path.join(self.anamnesis_dir, f"{safe}.md")
 
     def open_patient(self, pid: str) -> str:
+        self.ephemeral = not bool((pid or "").strip()) or str(pid).strip().startswith("patient_")
         old_p = self._card_path(self.patient_id)
         was_auto = self.patient_id.startswith("patient_") and len(self.state["active_symptoms"]) > 0
         self.patient_id = pid.strip()
@@ -118,7 +119,9 @@ class AnamnesisManager:
         self.log_turn("doctor", summary)
         self.save_card()
 
-    def save_card(self):
+    def save_card(self, force: bool = False):
+        if (getattr(self, "ephemeral", False) or str(self.patient_id).startswith("patient_")) and not force:
+            return
         p = self._card_path(self.patient_id)
         lg = self.lang
         active_lines = [
