@@ -118,7 +118,12 @@ class ActiveProbeSession:
             ctypes.POINTER(ctypes.c_float),
         ]
 
-        self.bayes = BayesianProbeEngine(self.cache_dir, self.tcb_chs, self.tcb_adj, self.cluster_data["clusters"], reader=self.reader)
+        global _SHARED_BAYES_TEMPLATE
+        if "_SHARED_BAYES_TEMPLATE" not in globals() or _SHARED_BAYES_TEMPLATE is None:
+            _SHARED_BAYES_TEMPLATE = BayesianProbeEngine(self.cache_dir, self.tcb_chs, self.tcb_adj, self.cluster_data["clusters"], reader=self.reader)
+        import copy as _cp
+        self.bayes = _cp.copy(_SHARED_BAYES_TEMPLATE)
+        self.bayes.belief = _SHARED_BAYES_TEMPLATE.belief.copy()
         self.S = np.zeros((12, 4), dtype=np.float32)
         self.visited_acu = set()
         self.visited_clusters = set()

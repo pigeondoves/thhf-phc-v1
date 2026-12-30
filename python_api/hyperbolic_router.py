@@ -91,6 +91,45 @@ class HyperbolicSemanticRouter:
         ch_counts = {ch: 0 for ch in mer_idx}
         matched_snippets = []
 
+        # Прямое сопоставление 361 точки из графа знаний (код LI4, пиньинь без диакритики hegu/he gu, иероглифы 合谷)
+        if not hasattr(self, "_acu_lexicon"):
+            import unicodedata as _ud
+            lex = []
+            for nd in (self.nodes or []):
+                nid = str(nd.get("id", ""))
+                if not nid.startswith("acu:"):
+                    continue
+                code = nid.split(":", 1)[1].strip()
+                m_ch = re.match(r"^([A-Z]{2})\d+$", code)
+                if not m_ch:
+                    continue
+                ch = m_ch.group(1)
+                nm = str(nd.get("name", ""))
+                zh = nm.split("(", 1)[0].strip()
+                py_raw = nm.split(code, 1)[1].rstrip(")").strip() if code in nm else ""
+                py_norm = "".join(c for c in _ud.normalize("NFKD", py_raw.lower()) if not _ud.combining(c))
+                py_compact = re.sub(r"[^a-z]", "", py_norm)
+                py_spaced = re.sub(r"\s+", " ", re.sub(r"[^a-z\s]", " ", py_norm)).strip()
+                lex.append((code.lower(), ch, zh, py_compact, py_spaced, f"{nid} {nm}"))
+            self._acu_lexicon = lex
+
+        q_low = text.lower()
+        q_spaced = re.sub(r"\s+", " ", re.sub(r"[^a-z0-9\s]", " ", q_low)).strip()
+        q_compact = re.sub(r"[^a-z0-9]", "", q_low)
+        for code_l, ch, zh, py_c, py_s, snip in self._acu_lexicon:
+            hit = False
+            if re.search(rf"\b{re.escape(code_l)}\b", q_spaced):
+                hit = True
+            elif zh and zh in text:
+                hit = True
+            elif len(py_s) >= 4 and re.search(rf"\b{re.escape(py_s)}\b", q_spaced):
+                hit = True
+            elif len(py_c) >= 5 and py_c in q_compact:
+                hit = True
+            if hit and ch in ch_counts:
+                ch_counts[ch] += 6
+                matched_snippets.insert(0, snip)
+
         if os.path.exists(self.db_path):
             conn = sqlite3.connect(self.db_path)
             cur = conn.cursor()
@@ -124,7 +163,7 @@ class HyperbolicSemanticRouter:
         all_txt = text + " " + " ".join(matched_snippets[:8])
         u_ctx = self.embed_text(all_txt)
         is_def = ("虚" in all_txt) or (self.pole_affinity(u_ctx, "虚") > 0.28)
-        is_stasis = ("瘀" in all_txt) or ("痛" in all_txt) or (self.pole_affinity(u_ctx, "瘀") > 0.28)
+        is_stasis = ("瘀" in all_txt) or ("痛" in all_txt) or any(w in q_low for w in ("ноет", "боль", "болит", "ломит", "тянет", "ток", "онемен")) or (self.pole_affinity(u_ctx, "瘀") > 0.28)
         is_heat = ("热" in all_txt) or ("火" in all_txt) or (self.pole_affinity(u_ctx, "热") > 0.28)
         is_damp = ("湿" in all_txt) or ("痰" in all_txt) or (self.pole_affinity(u_ctx, "湿") > 0.28)
 

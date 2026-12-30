@@ -28,6 +28,30 @@ def detect_lang(text: str) -> str:
         return "EN"
     return "RU"
 
+def _attribute_quote_author(src_name: str, quote: str, lang: str) -> str:
+    s = (src_name or "").lower()
+    modern_markers = ("肌酐", "指数", "西医", "透析", "血压", "1.", "**", "ct", "mri", "癌症", "尿毒症")
+    has_modern = any(m in quote.lower() for m in modern_markers)
+    if "06_liangdong" in s:
+        return {"ru": "Лян Дун и Сюй Вэньбин · Диалоги о «Хуанди Нэйцзин»", "en": "Liang Dong & Xu Wenbing · Neijing Dialogues", "zh": "梁冬·徐文兵《黄帝内经》对话"}[lang]
+    if "10_fuyang" in s:
+        return {"ru": "Школа Фуян (Чжэн Циньань / Ли Кэ)", "en": "Fuyang School Forum (Zheng Qin'an / Li Ke)", "zh": "扶阳论坛（郑钦安·李可学派）"}[lang]
+    if "12_stanford" in s:
+        return {"ru": "Стэнфордский семинар Цзинфан (Ху Сишу / Фэн Шилунь)", "en": "Stanford Jingfang Seminar (Hu Xishu / Feng Shilun)", "zh": "斯坦福经方讲座（胡希恕·冯世纶学派）"}[lang]
+    if any(k in s for k in ("03_yian", "07_bimen", "nihaixia", "肾衰竭", "血癌", "狼疮", "脑瘤", "乳癌", "肝癌")):
+        return {"ru": "Ни Хайся (школа Ханьтан) · Клинические разборы", "en": "Ni Haixia (Hantang School) · Clinical Cases", "zh": "倪海厦·汉唐临床医案"}[lang]
+    if "04_jingui" in s:
+        return {"ru": "Ни Хайся (школа Ханьтан) · Разбор «Цзиньгуй Яолюэ»", "en": "Ni Haixia (Hantang) · Jingui Yaolue Lectures", "zh": "倪海厦《人纪·金匮要略》"}[lang]
+    if any(k in s for k in ("01_shanghan", "02_shanghan", "13_shanghan", "11_zhongjing")):
+        return {"ru": "Ни Хайся (школа Ханьтан) · Разбор «Шанхань Лунь»", "en": "Ni Haixia (Hantang) · Shanghan Lun Lectures", "zh": "倪海厦《人纪·伤寒论》"}[lang]
+    if "09_zhenjiu" in s:
+        return {"ru": "Ни Хайся (школа Ханьтан) · Разбор «Чжэньцзю Дачэн»", "en": "Ni Haixia (Hantang) · Zhenjiu Dacheng Lectures", "zh": "倪海厦《人纪·针灸大成》"}[lang]
+    if has_modern or any(k in s for k in ("05_huangdi", "08_huangdi")):
+        if has_modern:
+            return {"ru": "Ни Хайся (школа Ханьтан) · Комментарий к «Хуанди Нэйцзин»", "en": "Ni Haixia (Hantang) · Modern Commentary on Huangdi Neijing", "zh": "倪海厦《人纪·黄帝内经》现代临床按语"}[lang]
+        return {"ru": "Ни Хайся (школа Ханьтан) · Лекции по «Хуанди Нэйцзин»", "en": "Ni Haixia (Hantang) · Huangdi Neijing Lectures", "zh": "倪海厦《人纪·黄帝内经》"}[lang]
+    return {"ru": "Хуанди Нэйцзин (Канон Жёлтого Императора)", "en": "Huangdi Neijing (Yellow Emperor's Inner Canon)", "zh": "《黄帝内经》"}[lang]
+
 def build_causal_narrative(engine, b, f1, f2, f3) -> dict:
     q_low = b.text.lower()
     cfg_data = getattr(engine, "thhf_cfg", {})
@@ -178,12 +202,47 @@ def build_causal_narrative(engine, b, f1, f2, f3) -> dict:
 
     suwen_p = os.path.join(engine.swarm_dir, "suwen_canon_index.json")
     p5 = ""
-    if os.path.exists(suwen_p) and active_chs:
-        q_db = json.load(open(suwen_p, encoding="utf-8")).get("quotes", {})
+    if active_chs:
         first_ch = sorted(active_chs)[0]
-        q_list = q_db.get(first_ch, [])
-        if q_list:
-            p5 = "\n" + tr.get("canon", "").format(ch=first_ch, quote=q_list[0][:150])
+        lang_low = lang.lower()
+        ch_zh_map = {
+            "LU": "手太阴", "LI": "手阳明", "ST": "足阳明", "SP": "足太阴",
+            "HT": "手少阴", "SI": "手太阳", "BL": "足太阳", "KI": "足少阴",
+            "PC": "手厥阴", "TE": "手少阳", "GB": "足少阳", "LR": "足厥阴",
+        }
+        chosen_quote, chosen_src = "", ""
+        db_path = os.path.join(engine.swarm_dir, "tcm_graph.db")
+        if os.path.exists(db_path):
+            c_q = sqlite3.connect(db_path)
+            term_zh = ch_zh_map.get(first_ch, "")
+            cand_rows = c_q.execute(
+                "SELECT source, snippet FROM evidence WHERE (id LIKE 'ev:full:%' OR id LIKE 'ev:lec:%') AND snippet LIKE ? AND length(snippet) BETWEEN 45 AND 600 LIMIT 80",
+                (f"%{term_zh}%",),
+            ).fetchall() if term_zh else []
+            c_q.close()
+            if cand_rows:
+                z_q = engine._project_query_tokens_to_ball(b.text + " " + term_zh)
+                best_sc = -1e9
+                for s_nm, sn in cand_rows:
+                    z_s = engine._project_query_tokens_to_ball(sn[:220])
+                    sc = float(sum(float(x) * float(y) for x, y in zip(z_q, z_s)))
+                    # Предпочитаем чистый канон без современных лабораторных терминов, если оба релевантны
+                    if not any(m in sn.lower() for m in ("肌酐", "指数", "西医", "透析", "1.", "**")):
+                        sc += 0.25
+                    if sc > best_sc:
+                        best_sc = sc
+                        chosen_src, chosen_quote = s_nm, sn.strip()
+        if not chosen_quote and os.path.exists(suwen_p):
+            q_db = json.load(open(suwen_p, encoding="utf-8")).get("quotes", {})
+            q_list = q_db.get(first_ch, [])
+            if q_list:
+                chosen_quote = q_list[0].strip()
+                chosen_src = "05_huangdi_neijing.md"
+        if chosen_quote:
+            author_lbl = _attribute_quote_author(chosen_src, chosen_quote, lang_low)
+            q_clean = re.sub(r"\s+", " ", chosen_quote)[:220].rstrip() + ("..." if len(chosen_quote) > 220 else "")
+            prefix_lbl = {"ru": "Опора и разбор", "en": "Canon & Clinical Commentary", "zh": "典籍与医家按语"}[lang_low]
+            p5 = f"\n{prefix_lbl} ({author_lbl}, канал {first_ch}): «{q_clean}»"
 
     return {
         "text": f"{p1}\n{p2}\n{p3}\n{p4}{p5}",

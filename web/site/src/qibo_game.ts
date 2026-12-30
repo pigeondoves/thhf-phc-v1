@@ -959,7 +959,7 @@ export function initQiBoGame(viewer: any, explorer: any) {
     const ptName = d?.point?.name || '';
     const howTxt = d?.how_to_needle || d?.canon || '';
     const whatTxt = d?.expected_features || '';
-    focusAndBlinkPoint(ptCode);
+    try { focusAndBlinkPoint(ptCode); } catch (e) { console.warn('focusAndBlinkPoint:', e); }
 
     ptCard.innerHTML = `
       <div style="display:flex;justify-content:space-between;align-items:center;">
@@ -997,8 +997,15 @@ export function initQiBoGame(viewer: any, explorer: any) {
   };
 
   const startActiveProbe = async () => {
+    const btnD = document.getElementById('qb-direct-probe') as HTMLButtonElement | null;
+    if (btnD?.disabled) return;
+    if (btnD) { btnD.disabled = true; btnD.textContent = '⏳ Зонд...'; }
     const name = (document.getElementById('qb-anam-name') as HTMLInputElement).value.trim() || (document.getElementById('qb-patient') as HTMLInputElement).value.trim();
     closeModals();
+    setDockProbeMode(true);
+    document.getElementById('qb-probe-pt-card')!.innerHTML = '<b style="color:#58a6ff;">⏳ Расчёт оптимальной точки по графу (EIG)...</b>';
+    document.getElementById('qb-probe-question')!.textContent = 'Синхронизация с ядром...';
+    document.getElementById('qb-probe-grades')!.innerHTML = '';
     try {
       const r = await fetch('/api/probe/start', {
         method: 'POST', headers: { 'Content-Type': 'application/json' },
@@ -1013,9 +1020,13 @@ export function initQiBoGame(viewer: any, explorer: any) {
         document.getElementById('qb-pat-badge')!.textContent = `пациент: ${d.patient}`;
       }
       applyProbeFrame(d);
-    } catch {
+    } catch (err: any) {
       setConn(false);
-      log('⚠ Сервер qibo не запущен на 5174 — запустите qibo в терминале', '#f85149');
+      const msg = String(err?.message || err || 'NetworkError');
+      document.getElementById('qb-probe-pt-card')!.innerHTML = `<b style="color:#f85149;">⚠ Ошибка запуска зонда</b><div style="font-size:11px;color:#c9d1d9;margin-top:4px;">${msg}</div>`;
+      log(`⚠ Ошибка зонда: ${msg}`, '#f85149');
+    } finally {
+      if (btnD) { btnD.disabled = false; btnD.textContent = '🧭 Зонд'; }
     }
   };
 
