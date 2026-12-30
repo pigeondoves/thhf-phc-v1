@@ -511,6 +511,24 @@ def _describe_probe_instruction(sess, info: dict, canon: str, target_c: dict, la
         what = f"Ловите у пациента после укола в {code}: {feat_desc}. (Маркеры базы: {markers})"
     return how, what
 
+def commit_patient_tensor(req: dict) -> dict:
+    name = (req.get("name") or req.get("patient") or "").strip()
+    if name:
+        ANAM.open_patient(name)
+    st_in = req.get("state") if isinstance(req.get("state"), dict) else ST.get("state", {})
+    mat = []
+    for m in MERS:
+        row = st_in.get(m, [0.0, 0.0, 0.0, 0.0])
+        mat.append([round(float(row[i]) if i < len(row) else 0.0, 4) for i in range(4)])
+    ANAM.state["probed_tensor_12x4"] = mat
+    last_pt = str(req.get("code") or "").strip()
+    note_txt = f"Тензор 12x4 после лечебного укола{f' ({last_pt})' if last_pt else ''} зафиксирован в модели пациента"
+    ANAM.state.setdefault("history_notes", []).append(f"[{__import__('datetime').date.today()}] {note_txt}")
+    is_named = bool(ANAM.patient_id and not str(ANAM.patient_id).startswith("patient_"))
+    ANAM.save_card(force=is_named)
+    PROBE_SESSIONS.pop(ANAM.patient_id, None)
+    return {"ok": True, "patient": ANAM.patient_id, "saved_to_disk": is_named, "patients": list_patient_cards()}
+
 def clear_patient_probe(req: dict) -> dict:
     name = (req.get("name") or req.get("patient") or "").strip()
     if name:

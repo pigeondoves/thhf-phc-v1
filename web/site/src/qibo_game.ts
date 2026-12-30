@@ -283,6 +283,14 @@ export function initQiBoGame(viewer: any, explorer: any) {
       </div>
 
       <button id="qb-insert" class="qb-btn primary" style="width:100%;padding:8px;" data-i18n="execBtn">Выполнить укол</button>
+      <div id="qb-save-tensor-wrap" style="display:none;position:relative;margin-top:6px;">
+        <button type="button" id="qb-save-tensor" class="qb-btn" style="width:100%;padding:7px;border-color:#3fb950;color:#3fb950;background:rgba(63,185,80,0.08);" title="Фиксирует изменённый после укола 12×4 тензор органов в карточке пациента, чтобы следующий зонд и расчёты опирались на новое состояние.">💾 Сохранить в модель</button>
+        <div id="qb-save-tensor-tip" style="display:none;margin-top:5px;padding:7px 9px;border-radius:6px;background:#161b22;border:1px solid #30363d;color:#c9d1d9;font-size:10.5px;line-height:1.4;box-shadow:0 6px 18px rgba(0,0,0,0.45);">
+          <b style="color:#58a6ff;">Зачем эта кнопка?</b><br>
+          После лечебного укола векторы <b>Ци, Крови, Жара и Сырости</b> в 12 меридианах сдвинулись в памяти симулятора.<br>
+          Нажмите <b>«Сохранить в модель»</b>, чтобы записать этот новый 12×4 тензор в карточку пациента — тогда следующий <b>«🧭 Зонд»</b> и дальнейшие рекомендации Ци Бо будут учитывать уже пролеченную картину органов.
+        </div>
+      </div>
       <div id="qb-log"></div>
     </div>
 
@@ -456,16 +464,18 @@ export function initQiBoGame(viewer: any, explorer: any) {
             } else if (/^(\[CANON_DIAG\]|\[Каноническая опора диагностики\])/.test(ln)) {
         const idxColon = ln.search(/[:：]/);
         const body = idxColon > 0 ? ln.slice(idxColon + 1).trim() : ln;
-        const isOpen = trainMode === 'exam' ? ' open' : '';
+        const isOpen = ' open';
         const D0 = QIBO_DICT[lang as UiLang] || QIBO_DICT.ru; const tag = trainMode === 'exam' ? D0.examBaseTag : '';
         out.push(`<details class="qb-canon qb-canon-diag"${isOpen}><summary style="cursor:pointer;font-weight:bold;color:#79c0ff;user-select:none;">${D0.canonDiagTitle}${tag}</summary><div style="margin-top:5px;">${colorizeTokens(body)}</div></details>`);
-      } else if (/^(\[CANON_TREAT\]|\[Каноническая опора лечения\]|Каноническая опора|Каноническое обоснование|Canonical support|Canonical justification|经典依据|经典理论依据)/.test(ln)) {
+      } else if (/^(\[CANON_TREAT\]|\[Каноническая опора лечения\]|Опора и разбор|Canon & Clinical Commentary|典籍与医家按语|Каноническая опора|Каноническое обоснование|Canonical support|Canonical justification|经典依据|经典理论依据)/.test(ln)) {
         if (trainMode === 'exam' && !ln.includes('В итоге') && !lastClinicalRaw.includes('ПОСЛЕ УКОЛА') && !lastClinicalRaw.includes('Дэ-ци')) continue;
         const idxColon = ln.search(/[:：]/);
-        const rawCap = idxColon > 0 ? ln.slice(0, idxColon).replace(/^\[|\]$/g, '') : 'Каноническая опора лечения';
-        const cap = rawCap.startsWith('Каноническая опора лечения') ? rawCap : `Каноническая опора лечения (${rawCap})`;
+        const rawHead = idxColon > 0 ? ln.slice(0, idxColon).replace(/^\[|\]$/g, '').trim() : '';
+        const mParen = rawHead.match(/\((.+)\)$/);
+        const attrib = mParen ? ` · ${mParen[1]}` : '';
         const body = idxColon > 0 ? ln.slice(idxColon + 1).trim() : ln;
-        out.push(`<details class="qb-canon qb-canon-treat"><summary style="cursor:pointer;font-weight:bold;color:#3fb950;user-select:none;">${(QIBO_DICT[lang as UiLang] || QIBO_DICT.ru).canonTreatTitle} <span style="font-weight:normal;color:#8b949e;font-size:10px;">${(QIBO_DICT[lang as UiLang] || QIBO_DICT.ru).studyOptTag}</span></summary><div style="margin-top:5px;">${colorizeTokens(body)}</div></details>`);
+        const D0 = QIBO_DICT[lang as UiLang] || QIBO_DICT.ru;
+        out.push(`<details class="qb-canon qb-canon-treat" open><summary style="cursor:pointer;font-weight:bold;color:#3fb950;user-select:none;">${D0.canonTreatTitle}${attrib} <span style="font-weight:normal;color:#8b949e;font-size:10px;">${D0.studyOptTag}</span></summary><div style="margin-top:5px;">${colorizeTokens(body)}</div></details>`);
       } else if (ln.startsWith('───')) {
         out.push('<hr style="border:0;border-top:1px solid #21262d;margin:8px 0;">');
       } else {
@@ -1197,6 +1207,40 @@ export function initQiBoGame(viewer: any, explorer: any) {
   });
   document.getElementById('qb-pol')!.addEventListener('change', fetchPreview);
 
+
+  const saveTensorBtn = document.getElementById('qb-save-tensor');
+  const saveTensorTip = document.getElementById('qb-save-tensor-tip');
+  const saveTensorWrap = document.getElementById('qb-save-tensor-wrap');
+  if (saveTensorBtn && saveTensorTip && saveTensorWrap) {
+    saveTensorBtn.addEventListener('mouseenter', () => { saveTensorTip.style.display = 'block'; });
+    saveTensorBtn.addEventListener('mouseleave', () => { saveTensorTip.style.display = 'none'; });
+    saveTensorBtn.addEventListener('click', async () => {
+      const pName = (document.getElementById('qb-patient') as HTMLInputElement)?.value?.trim() || '';
+      const lastCode = saveTensorWrap.dataset.lastCode || '';
+      try {
+        const r = await fetch('/api/patient/commit_tensor', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ patient: pName, code: lastCode, state }),
+        });
+        const j = await r.json();
+        if (j?.ok) {
+          saveTensorTip.style.display = 'none';
+          saveTensorWrap.style.display = 'none';
+          log(
+            j.saved_to_disk
+              ? `💾 Сдвиг тензоров после укола${lastCode ? ' ' + lastCode : ''} сохранён в модель пациента «${j.patient}»`
+              : `💾 Сдвиг тензоров обновлён в текущей сессии (укажите имя пациента, чтобы сохранить на диск)`,
+            '#3fb950'
+          );
+          if (typeof (window as any).__refreshAnamList === 'function') (window as any).__refreshAnamList(j.patients);
+        }
+      } catch (_) {
+        log('⚠ Не удалось сохранить тензор в модель (проверьте qibo)', '#f85149');
+      }
+    });
+  }
+
   document.getElementById('qb-insert')!.addEventListener('click', async () => {
     if (!selectedPt) { log((QIBO_DICT[lang as UiLang] || QIBO_DICT.ru).pickFirst, '#d29922'); return; }
     const depth = parseFloat((document.getElementById('qb-depth') as HTMLInputElement).value);
@@ -1222,6 +1266,11 @@ export function initQiBoGame(viewer: any, explorer: any) {
         for (const [m, v] of Object.entries(d.state)) if (state[m as Mer]) state[m as Mer] = [...(v as [number,number,number,number])];
         if (trainMode === 'study') syncOrganGlow();
         updateWx();
+      }
+      const saveWrap = document.getElementById('qb-save-tensor-wrap');
+      if (saveWrap && d.ok && !d.warn && mode === 'treat') {
+        saveWrap.style.display = 'block';
+        saveWrap.dataset.lastCode = selectedPt.code;
       }
       log(d.verdict, d.critical ? '#f85149' : d.warn ? '#d29922' : d.praise ? '#ffd700' : '#3fb950');
       const box = document.getElementById('qb-text')!;

@@ -1,1 +1,18 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32"><style>.r{fill:none;stroke:#2a2622;stroke-width:2}@media (prefers-color-scheme:dark){.r{stroke:#ece7df}}</style><circle class="r" cx="16" cy="16" r="13.5"/><path class="r" d="M16 2.5v5.5M16 24v5.5M2.5 16H8M24 16h5.5"/><circle cx="16" cy="16" r="4.6" fill="#b4432f"/></svg>
+<svg xmlns="http://w3.org" viewBox="0 0 64 64">
+  <defs>
+    <linearGradient id="bg" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#161b22"/>
+      <stop offset="100%" stop-color="#090d13"/>
+    </linearGradient>
+    <linearGradient id="gold" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#f2cc60"/>
+      <stop offset="50%" stop-color="#d29922"/>
+      <stop offset="100%" stop-color="#a37115"/>
+    </linearGradient>
+  </defs>
+  <rect x="2" y="2" width="60" height="60" rx="14" fill="url(#bg)" stroke="url(#gold)" stroke-width="2.5"/>
+  <rect x="6.5" y="6.5" width="51" height="51" rx="10" fill="none" stroke="#d29922" stroke-opacity="0.32" stroke-width="1"/>
+  <text x="32" y="46.5" text-anchor="middle" fill="url(#gold)"
+        font-family="'Noto Serif SC', 'Source Han Serif SC', 'Songti SC', 'STSong', 'SimSun', 'PMingLiU', serif"
+        font-size="40" font-weight="700" letter-spacing="0">伯</text>
+</svg>
