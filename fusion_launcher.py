@@ -781,14 +781,23 @@ class FusionHandler(SimpleHTTPRequestHandler):
     def log_message(self, *args):
         pass
 
+class QuietThreadingHTTPServer(ThreadingHTTPServer):
+    allow_reuse_address = True
+    daemon_threads = True
+
+    def handle_error(self, request, client_address):
+        exc = sys.exc_info()[1]
+        if isinstance(exc, (BrokenPipeError, ConnectionResetError, ConnectionAbortedError)):
+            return
+        super().handle_error(request, client_address)
+
 def main():
     try:
         ActiveProbeSession()
     except Exception:
         pass
-    ThreadingHTTPServer.allow_reuse_address = True
     print(f"[THHF-FUSION] Единый сервер (3D + Ядро + Anamnesis): http://127.0.0.1:{PORT}", flush=True)
-    ThreadingHTTPServer(("127.0.0.1", PORT), FusionHandler).serve_forever()
+    QuietThreadingHTTPServer(("127.0.0.1", PORT), FusionHandler).serve_forever()
 
 
 if __name__ == "__main__":

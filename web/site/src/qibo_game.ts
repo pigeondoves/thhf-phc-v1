@@ -1166,21 +1166,32 @@ export function initQiBoGame(viewer: any, explorer: any) {
     sl.value = String(Math.min(35, safe));
     document.getElementById('qb-dval')!.textContent = `${sl.value} ${(QIBO_DICT[lang as UiLang] || QIBO_DICT.ru).mmUnit}`;
     fetchPreview();
-    viewer.focusPoint?.(pt, 780, true);
+    if (pt.id && typeof explorer?.selectPoint === 'function') {
+      try { explorer.selectPoint(pt.id); } catch (_) {}
+    }
+    if (typeof viewer.focusPoint === 'function') {
+      viewer.focusPoint(pt, 620, true);
+    } else if (pt.pos && typeof viewer.focusCoord === 'function') {
+      viewer.focusCoord(pt.pos, 620, true);
+    }
   };
 
   const findAndSelectPoint = () => {
     const raw = (document.getElementById('qb-pt-search') as HTMLInputElement).value.trim().toLowerCase().replace(/[^a-z0-9一-鿿]/g, '');
     if (!raw) return;
     const pts = viewer.atlas?.points || explorer?.atlas?.points || [];
-    const hit = pts.find((p: any) =>
+    const sidePref = ((document.getElementById('qb-anam-side') as HTMLSelectElement)?.value || '').toLowerCase();
+    const wantSide = sidePref === 'right' ? 'R' : 'L';
+    const matches = pts.filter((p: any) =>
       (p.code || '').toLowerCase().replace(/[^a-z0-9]/g, '') === raw ||
       (p.pinyin || '').toLowerCase().replace(/[^a-z]/g, '') === raw ||
       (p.name_zh || '') === raw
-    ) || pts.find((p: any) =>
+    );
+    const fuzzy = matches.length ? matches : pts.filter((p: any) =>
       (p.code || '').toLowerCase().replace(/[^a-z0-9]/g, '').startsWith(raw) ||
       (p.pinyin || '').toLowerCase().replace(/[^a-z]/g, '').includes(raw)
     );
+    const hit = fuzzy.find((p: any) => String(p.side || '').toUpperCase() === wantSide) || fuzzy[0];
     if (hit) {
       selectPointObj(hit);
       log((QIBO_DICT[lang as UiLang] || QIBO_DICT.ru).ptPickedLog(hit.code, hit.name_zh), '#3fb950');
