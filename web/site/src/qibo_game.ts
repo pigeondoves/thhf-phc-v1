@@ -269,8 +269,8 @@ export function initQiBoGame(viewer: any, explorer: any) {
 
       <div class="qb-row">
         <select id="qb-mode" class="qb-field" style="width:48%;">
+          <option value="treat" data-i18n="modeTreat" selected>⚡ Лечение (Укол)</option>
           <option value="probe" data-i18n="modeProbe">🔍 Проба (Дэ-ци)</option>
-          <option value="treat" data-i18n="modeTreat">⚡ Лечение (Укол)</option>
         </select>
         <select id="qb-pol" class="qb-field" style="width:52%;">
           <option value="SE" data-i18n="polSe">Се- (Дренаж)</option>
@@ -607,7 +607,7 @@ export function initQiBoGame(viewer: any, explorer: any) {
       if (c.thresholds) { thSyn = c.thresholds.syndrome ?? thSyn; thDef = c.thresholds.deficiency ?? thDef; }
       document.getElementById('qb-vital')!.textContent = `Vital: ${vital}`;
       setClinicalText(c.summary || c.full || '');
-      if (c.phase) (document.getElementById('qb-mode') as HTMLSelectElement).value = c.phase;
+      (document.getElementById('qb-mode') as HTMLSelectElement).value = 'treat';
       MERS.forEach(m => state[m] = [0, 0, 0, 0]);
       if (c.target) for (const [m, v] of Object.entries(c.target)) if (state[m as Mer]) state[m as Mer] = [...(v as [number,number,number,number])];
       srvReport = c.report || c.full || '';
@@ -1082,8 +1082,8 @@ export function initQiBoGame(viewer: any, explorer: any) {
         (document.getElementById('qb-query') as HTMLInputElement).value = complaint;
         const D = QIBO_DICT[lang as UiLang] || QIBO_DICT.ru;
         document.getElementById('qb-pat-badge')!.textContent = name ? `${D.patPrefix}${name}` : D.patGeneral;
-        currentPhase = c.phase || 'probe';
-        (document.getElementById('qb-mode') as HTMLSelectElement).value = currentPhase;
+        currentPhase = 'treat';
+        (document.getElementById('qb-mode') as HTMLSelectElement).value = 'treat';
         setVital(c.vital ?? 480);
         setClinicalText(c.summary || '');
         document.getElementById('qb-card-body')!.textContent = c.report || c.summary || '';
@@ -1175,6 +1175,7 @@ export function initQiBoGame(viewer: any, explorer: any) {
     const sl = document.getElementById('qb-depth') as HTMLInputElement;
     sl.value = String(Math.min(35, safe));
     document.getElementById('qb-dval')!.textContent = `${sl.value} ${(QIBO_DICT[lang as UiLang] || QIBO_DICT.ru).mmUnit}`;
+
     fetchPreview();
     if (typeof explorer?.select === 'function') {
       explorer.select(pt, true, true);
