@@ -210,6 +210,8 @@ def make_case(lang="ru", custom_q="", patient="", probed_s0=None):
 
     ENG.forced_lang = lang.upper()
     b = QueryBase(ST["idx"] + 1, ctx_q, True)
+    if probed_s0 is not None:
+        b.probed_tensor = np.asarray(probed_s0, dtype=np.float32)
     f0 = ENG.phi0_db(b)
     f1 = ENG.phi1_ball(b, f0)
     f2 = ENG.phi2_connectome(b, f0, f1)
@@ -336,17 +338,41 @@ def apply_needle(req: dict) -> dict:
         delta_v = max(20, int(round(32 + drop_pct * 10)))
 
     qb, f0, f1, f2, f3_orig = ST["fibers"]
-    qb_step = copy.deepcopy(qb)
-    qb_step.query = f"{ST['q']} | {step_tag}"
-    f3_cur = copy.deepcopy(f3_orig)
-    f3_cur["s0_mat"] = np.array([ST["state"][m] for m in MERS], dtype=np.float32)
-    f3_cur["vital_before"] = ST["vital"]
-    f4_cur = ENG.phi4_speech(qb_step, f0, f1, f2, f3_cur)
-    new_speech = (f4_cur or {}).get("text", "")
+    s_after = np.array([ST["state"][m] for m in MERS], dtype=np.float32)
+    rem_sick = [m for m in MERS if max(abs(x) for x in ST["state"][m]) >= THRESH["syndrome"]]
+    onames = ORG_NAMES.get(lang, {})
+
+    if not rem_sick and not is_probe:
+        new_speech = {
+            "ru": "✅ Острые патологические паттерны во всех 12 меридианах сняты, баланс Ци, Крови, Жара и Сырости восстановлен. Дальнейшее введение игл не требуется — при необходимости зафиксируйте новый профиль кнопкой «💾 Сохранить в модель».",
+            "en": "✅ Acute pathological patterns across all 12 meridians are cleared; Qi, Blood, Heat, and Dampness balance is restored. No further needling is required—save the updated tensor to the patient model if desired.",
+            "zh": "✅ 十二经脉急性病机已平复，气血寒热湿重归调和。无需继续进针，可点击「💾 Сохранить в модель」将新张量写入患者档案。",
+        }[lang]
+    else:
+        qb_step = copy.deepcopy(qb)
+        qb_step.probed_tensor = s_after
+        qb_step.used_points = list(ST["needles"])
+        rem_names = ", ".join(f"{onames.get(m, m)} ({m})" for m in rem_sick) if rem_sick else ST["q"]
+        done_str = ", ".join(ST["needles"])
+        qb_step.query = (
+            f"Остаточный дисбаланс: {rem_names}. Выполнены точки: {done_str}."
+            if lang == "ru" else
+            f"Residual imbalance: {rem_names}. Applied points: {done_str}."
+        )
+        f2_cur = dict(f2 or {})
+        f2_cur["s0_override"] = s_after
+        f3_cur = ENG.phi3_qi(qb_step, f0, f2_cur)
+        f3_cur["s0_mat"] = s_after
+        f3_cur["vital_before"] = ST["vital"]
+        f3_cur["vital_after"] = max(0, ST["vital"] + delta_v)
+        f4_cur = ENG.phi4_speech(qb_step, f0, f1, f2_cur, f3_cur)
+        new_speech = (f4_cur or {}).get("text", "")
+        diag_next = fetch_diag_canon(rem_sick, qb_step.query, lang)
+        if diag_next:
+            new_speech = f"{new_speech}\n\n[CANON_DIAG]: {diag_next}"
 
     th_syn = THRESH["syndrome"]
     newly_healed = []
-    onames = ORG_NAMES.get(lang, {})
     if not is_probe:
         for m in list(ST["initial_sick"]):
             if m not in ST["healed"] and max(abs(x) for x in ST["state"][m]) < th_syn:

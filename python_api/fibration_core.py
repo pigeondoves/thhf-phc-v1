@@ -277,11 +277,17 @@ class UnifiedFibrationEngine:
                         S0_mat[c_i, 0] = -0.55  # исходная пустота Ци в целевом меридиане
 
         S0_vec = np.ascontiguousarray(S0_mat.ravel(), dtype=np.float32)
+        gains_eff = self.tcb_gains.copy()
+        used_pts = {str(u).upper() for u in (getattr(b, "used_points", None) or [])}
+        if used_pts:
+            for ii, mm in enumerate(self.tcb_meta):
+                if isinstance(mm, dict) and str(mm.get("code", "")).upper() in used_pts:
+                    gains_eff[ii] = 0.0
         best_pol = np.zeros(3, dtype=np.int32)
         trop_cost = _TROP_LIB.tropical_solve_chain(
             S0_vec.ctypes.data_as(ctypes.POINTER(ctypes.c_float)),
             self.tcb_chs.ctypes.data_as(ctypes.POINTER(ctypes.c_int32)),
-            self.tcb_gains.ctypes.data_as(ctypes.POINTER(ctypes.c_float)),
+            gains_eff.ctypes.data_as(ctypes.POINTER(ctypes.c_float)),
             self.tcb_n_acu,
             self.tcb_adj.ctypes.data_as(ctypes.POINTER(ctypes.c_float)),
             self.vp.params[:144].ctypes.data_as(ctypes.POINTER(ctypes.c_float)),
