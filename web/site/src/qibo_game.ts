@@ -226,7 +226,7 @@ export function initQiBoGame(viewer: any, explorer: any) {
       </div>
     </div>
 
-    <div id="qb-dock">
+    <div id="qb-dock" translate="no">
       <div id="qb-dock-probe" style="display:none;flex-direction:column;gap:8px;">
         <div class="qb-sec-title" style="align-items:center;">
           <span style="color:#58a6ff;font-weight:bold;">🧭 ДИАГНОСТИЧЕСКОЕ ЗОНДИРОВАНИЕ</span>
@@ -260,6 +260,7 @@ export function initQiBoGame(viewer: any, explorer: any) {
         <input id="qb-pt-search" class="qb-field" type="text" data-i18n-ph="ptPh" placeholder="Код/пиньинь (ST36, LR3, zusanli)">
         <button id="qb-pt-find" class="qb-btn" data-i18n="findBtn">Найти</button>
       </div>
+      <div id="qb-pt-matches" style="display:none;flex-wrap:wrap;gap:4px;margin-top:4px;"></div>
       <div>
         <div><span data-i18n="ptLbl">Точка:</span> <b id="qb-pt" style="color:#3fb950;" data-i18n="ptHint">Кликните по 3D или введите код</b></div>
         <div style="color:#8b949e;font-size:11px;" id="qb-bone" data-i18n="boneEmpty">Кость: —</div>
@@ -294,7 +295,7 @@ export function initQiBoGame(viewer: any, explorer: any) {
       <div id="qb-log"></div>
     </div>
 
-    <div id="qb-modal-reader" class="qb-backdrop">
+    <div id="qb-modal-reader" translate="no" class="qb-backdrop">
       <div class="qb-modal reader">
         <div class="qb-modal-hdr">
           <h4 data-i18n="readerTitle">📖 Клинический разбор и каноническое обоснование</h4>
@@ -894,29 +895,21 @@ export function initQiBoGame(viewer: any, explorer: any) {
     document.getElementById('qb-ask')?.click();
   };
 
-  const focusAndBlinkPoint = (ptCode: string) => {
-    if (!ptCode) return;
-    (document.getElementById('qb-pt-search') as HTMLInputElement).value = ptCode;
-    findAndSelectPoint();
+  const lightUpPointBeacon = (ptObj: any) => {
     clearProbeBeacon();
-    if (!selectedPt) return;
-
-    // Штатный метод камеры: сам разворачивает манекен нужной стороной (перед/спина/бок) и наезжает на точку
-    viewer.focusPoint?.(selectedPt, 460, true);
-
-    // Ставим 3D-маячок на координаты выбранной точки
-    const rawPos = selectedPt.position || selectedPt.pos || selectedPt.xyz || (Array.isArray(selectedPt) ? selectedPt : null);
+    if (!ptObj) return;
+    const rawPos = ptObj.position || ptObj.pos || ptObj.xyz || (Array.isArray(ptObj) ? ptObj : null);
     let vx = 0, vy = 0, vz = 0, hasPos = false;
     if (Array.isArray(rawPos) && rawPos.length >= 3) {
       [vx, vy, vz] = rawPos; hasPos = true;
     } else if (rawPos && typeof rawPos === 'object' && 'x' in rawPos) {
       vx = Number(rawPos.x); vy = Number(rawPos.y); vz = Number(rawPos.z); hasPos = true;
-    } else if (typeof selectedPt.x === 'number') {
-      vx = selectedPt.x; vy = selectedPt.y; vz = selectedPt.z; hasPos = true;
+    } else if (typeof ptObj.x === 'number') {
+      vx = ptObj.x; vy = ptObj.y; vz = ptObj.z; hasPos = true;
     }
 
     if (hasPos && viewer?.scene) {
-      const geo = new THREE.SphereGeometry(7.5, 18, 18);
+      const geo = new THREE.SphereGeometry(9.0, 20, 20);
       const mat = new THREE.MeshBasicMaterial({ color: 0xffd700, transparent: true, opacity: 0.95, depthTest: false });
       probeBeaconMesh = new THREE.Mesh(geo, mat);
       probeBeaconMesh.position.set(vx, vy, vz);
@@ -934,6 +927,13 @@ export function initQiBoGame(viewer: any, explorer: any) {
       }
       viewer.requestRender?.();
     }, 80);
+  };
+
+  const focusAndBlinkPoint = (ptCode: string) => {
+    if (!ptCode) return;
+    const inp = document.getElementById('qb-pt-search') as HTMLInputElement | null;
+    if (inp) inp.value = ptCode;
+    findAndSelectPoint();
   };
 
   const applyProbeFrame = (d: any) => {
@@ -965,6 +965,8 @@ export function initQiBoGame(viewer: any, explorer: any) {
       gBox.innerHTML = `<button type="button" id="qb-probe-to-treat" class="qb-btn primary" style="grid-column:1/-1;padding:8px;">⚡ Перейти к лечению пациента</button>`;
       document.getElementById('qb-probe-to-treat')!.onclick = () => {
         setDockProbeMode(false);
+        const modeSel = document.getElementById('qb-mode') as HTMLSelectElement | null;
+        if (modeSel) modeSel.value = 'treat';
         if (d?.treat_case) {
           applyCase(d.treat_case);
           const recPt = d.treat_case.recommended_point;
@@ -1176,32 +1178,78 @@ export function initQiBoGame(viewer: any, explorer: any) {
     fetchPreview();
     if (typeof explorer?.select === 'function') {
       explorer.select(pt, true, true);
-    } else if (typeof viewer.focusPoint === 'function') {
-      viewer.focusPoint(pt, undefined, true);
     }
+    if (typeof viewer.focusPoint === 'function') {
+      viewer.focusPoint(pt, 520, true);
+    }
+    try { lightUpPointBeacon(pt); } catch (_) {}
   };
 
+  const normPy = (s: any) =>
+    String(s || '')
+      .normalize('NFD')
+      .replace(/[\u0300-\u036f]/g, '')
+      .toLowerCase()
+      .replace(/[^a-z0-9]/g, '');
+
   const findAndSelectPoint = () => {
-    const raw = (document.getElementById('qb-pt-search') as HTMLInputElement).value.trim().toLowerCase().replace(/[^a-z0-9一-鿿]/g, '');
-    if (!raw) return;
+    const rawInput = (document.getElementById('qb-pt-search') as HTMLInputElement).value.trim();
+    const rawNorm = normPy(rawInput);
+    const rawZh = rawInput.replace(/[^\u4e00-\u9fff]/g, '');
+    const matchBox = document.getElementById('qb-pt-matches');
+    if (matchBox) { matchBox.innerHTML = ''; matchBox.style.display = 'none'; }
+    if (!rawNorm && !rawZh) return;
+
     const pts = viewer.atlas?.points || explorer?.atlas?.points || [];
     const sidePref = ((document.getElementById('qb-anam-side') as HTMLSelectElement)?.value || '').toLowerCase();
     const wantSide = sidePref === 'right' ? 'R' : 'L';
-    const matches = pts.filter((p: any) =>
-      (p.code || '').toLowerCase().replace(/[^a-z0-9]/g, '') === raw ||
-      (p.pinyin || '').toLowerCase().replace(/[^a-z]/g, '') === raw ||
-      (p.name_zh || '') === raw
-    );
-    const fuzzy = matches.length ? matches : pts.filter((p: any) =>
-      (p.code || '').toLowerCase().replace(/[^a-z0-9]/g, '').startsWith(raw) ||
-      (p.pinyin || '').toLowerCase().replace(/[^a-z]/g, '').includes(raw)
-    );
-    const hit = fuzzy.find((p: any) => String(p.side || '').toUpperCase() === wantSide) || fuzzy[0];
+
+    const exact = pts.filter((p: any) => {
+      const c = normPy(p.code);
+      const py = normPy(p.name_pinyin || p.pinyin);
+      const zh = String(p.name_zh || '').trim();
+      return (rawNorm && (c === rawNorm || py === rawNorm)) || (rawZh && zh === rawZh);
+    });
+    const fuzzy = exact.length ? exact : pts.filter((p: any) => {
+      const c = normPy(p.code);
+      const py = normPy(p.name_pinyin || p.pinyin);
+      const zh = String(p.name_zh || '').trim();
+      return (rawNorm && (c.startsWith(rawNorm) || py.startsWith(rawNorm) || (rawNorm.length >= 4 && py.includes(rawNorm))))
+          || (rawZh && zh.includes(rawZh));
+    });
+
+    // Динамически собираем уникальные точки по коду из результатов поиска (zero-hardcode)
+    const byCode = new Map<string, any>();
+    for (const p of fuzzy) {
+      const codeKey = String(p.code || '');
+      if (!codeKey) continue;
+      if (!byCode.has(codeKey) || String(p.side || '').toUpperCase() === wantSide) {
+        byCode.set(codeKey, p);
+      }
+    }
+    const candidates = Array.from(byCode.values()).slice(0, 8);
+    const hit = candidates[0];
+
     if (hit) {
       selectPointObj(hit);
-      log(lang === 'zh' ? `已定位穴位：${hit.code} (${hit.name_zh})` : lang === 'en' ? `Point located: ${hit.code} (${hit.name_zh})` : `Найдена точка: ${hit.code} (${hit.name_zh})`, '#3fb950');
+      if (candidates.length > 1 && matchBox) {
+        matchBox.style.display = 'flex';
+        candidates.forEach((cand) => {
+          const btn = document.createElement('button');
+          btn.type = 'button';
+          btn.className = 'qb-btn';
+          btn.style.cssText = 'padding:2px 6px;font-size:10.5px;border-color:#388bfd;color:#79c0ff;';
+          btn.textContent = `${cand.code} ${cand.name_zh || ''} (${cand.name_pinyin || ''})`;
+          btn.onclick = () => {
+            selectPointObj(cand);
+            log(lang === 'zh' ? `已切换穴位：${cand.code} ${cand.name_pinyin || ''} (${cand.name_zh})` : lang === 'en' ? `Switched to: ${cand.code} ${cand.name_pinyin || ''} (${cand.name_zh})` : `Выбрана точка: ${cand.code} ${cand.name_pinyin || ''} (${cand.name_zh})`, '#58a6ff');
+          };
+          matchBox.appendChild(btn);
+        });
+      }
+      log(lang === 'zh' ? `已定位穴位：${hit.code} ${hit.name_pinyin || ''} (${hit.name_zh})` : lang === 'en' ? `Point located: ${hit.code} ${hit.name_pinyin || ''} (${hit.name_zh})` : `Найдена точка: ${hit.code} ${hit.name_pinyin || ''} (${hit.name_zh})`, '#3fb950');
     } else {
-      log(lang === 'zh' ? `未找到穴位：${raw}` : lang === 'en' ? `Point not found: ${raw}` : `Точка не найдена: ${raw}`, '#d29922');
+      log(lang === 'zh' ? `未找到穴位：${rawInput}` : lang === 'en' ? `Point not found: ${rawInput}` : `Точка не найдена: ${rawInput}`, '#d29922');
     }
   };
 
