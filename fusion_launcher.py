@@ -524,6 +524,32 @@ def api_probe_start(req: dict) -> dict:
         sess.anam.open_patient(pid)
     else:
         pid = sess.anam.patient_id
+
+    # Если у пациента уже есть данные опросника (Si Zhen / жалобы), инициализируем априор Байеса и стартовый тензор S_0
+    exam_complaint = (sess.anam.state.get("tcm_exam") or {}).get("complaint", "").strip()
+    non_probe_syms = [
+        (s["text"] if isinstance(s, dict) else str(s))
+        for s in sess.anam.state.get("active_symptoms", [])
+        if not (isinstance(s, dict) and s.get("superseded"))
+        and not str(s["text"] if isinstance(s, dict) else s).startswith("Зонд #")
+    ]
+    prior_txt = exam_complaint or ", ".join(non_probe_syms)
+    prior_note = ""
+    if prior_txt:
+        ctx_prior = sess.anam.build_contextual_query(prior_txt)
+        S_prior = np.asarray(ENG.vp.encode_complaints(ctx_prior), dtype=np.float32)
+        if float(np.linalg.norm(S_prior)) > 1e-4:
+            sess.S = np.clip(0.65 * S_prior, -1.0, 1.0)
+            p_flat = S_prior.ravel()
+            p_norm = max(1e-6, float(np.linalg.norm(p_flat)))
+            c_mat = sess.bayes.H_mats.reshape(len(sess.bayes.belief), -1)
+            c_norms = np.maximum(1e-6, np.linalg.norm(c_mat, axis=1))
+            cos_sim = (c_mat @ p_flat) / (c_norms * p_norm)
+            weights = np.exp(3.2 * np.clip(cos_sim, -1.0, 1.0))
+            sess.bayes.belief = (sess.bayes.belief * weights).astype(np.float32)
+            sess.bayes.belief /= max(1e-8, float(sess.bayes.belief.sum()))
+            prior_note = " (учтён анамнез опросника)"
+
     PROBE_SESSIONS[pid] = sess
     acu_idx, info, canon, target_c, eig = sess.select_next_probe_point()
     sess._cur_acu_idx = acu_idx
@@ -536,7 +562,7 @@ def api_probe_start(req: dict) -> dict:
         "ok": True, "patient": pid, "step": 1, "max_steps": 4, "done": False, "how_to_needle": how_txt, "expected_features": what_txt,
         "point": info, "canon": canon, "target_cluster": target_c,
         "eig_bits": eig, "entropy_bits": h0, "target": target_map,
-        "summary": f"[ЗОНД 1/4 · EIG={eig} бит | H={h0} бит] Точка: {info.get('code','')} ({info.get('name','')}). Проверьте реакцию на иглу.",
+        "summary": f"[ЗОНД 1/4{prior_note} · EIG={eig} бит | H={h0} бит] Точка: {info.get('code','')} ({info.get('name','')}). Проверьте реакцию на иглу.",
     }
 
 def api_probe_step(req: dict) -> dict:
@@ -561,6 +587,13 @@ def api_probe_step(req: dict) -> dict:
     # Остановка по доказанному пределу Lean 4 (step >= 4) или при информационном насыщении (H <= 1.25 или EIG < 0.08)
     is_saturated = (step >= 4) or (metrics["h_after"] <= 3.2) or (next_eig < 0.02)
     if is_saturated:
+        for idx_s, sym_item in enumerate(sess.anam.state.get("active_symptoms", [])):
+            txt_s = sym_item["text"] if isinstance(sym_item, dict) else str(sym_item)
+            if txt_s.startswith("Зонд #") and idx_s < len(sess.anam.state["active_symptoms"]) - 4:
+                if isinstance(sym_item, dict):
+                    sym_item["superseded"] = True
+                else:
+                    sess.anam.state["active_symptoms"][idx_s] = {"text": txt_s, "superseded": True}
         sess.anam.state["probed_tensor_12x4"] = sess.S.round(4).tolist()
         sess.anam.save_card()
         reason = "Lean 4 Bound 4/4" if step >= 4 else f"информационное насыщение (H={metrics['h_after']} бит, EIG={next_eig} бит)"
